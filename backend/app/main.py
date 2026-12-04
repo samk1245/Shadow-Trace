@@ -1,0 +1,88 @@
+"""ShadowTrace FastAPI application factory and lifespan manager."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.router import api_router
+from app.core.config import Settings, get_settings
+from app.core.exceptions import register_exception_handlers
+from app.core.logging import configure_logging, get_logger
+from app.core.rate_limit import register_rate_limiting
+from app.core.security import RequestContextMiddleware, SecurityHeadersMiddleware
+from app.db.session import create_engine_for_settings, create_session_factory
+
+logger = get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Initialize database pools on startup and release resources on shutdown."""
+    settings: Settings = app.state.settings
+    engine = create_engine_for_settings(settings)
+    app.state.engine = engine
+    app.state.session_factory = create_session_factory(engine)
+
+    logger.info(
+        "shadowtrace_startup",
+        app=settings.APP_NAME,
+        version=settings.APP_VERSION,
+        environment=settings.APP_ENV,
+        db_driver=settings.database_driver,
+    )
+    try:
+        yield
+    finally:
+        await engine.dispose()
+        logger.info("shadowtrace_shutdown")
+
+
+def create_app(settings_override: Settings | None = None) -> FastAPI:
+    """Create and configure a ShadowTrace FastAPI application instance."""
+    settings = settings_override or get_settings()
+    configure_logging(log_level=settings.LOG_LEVEL, log_format=settings.LOG_FORMAT)
+
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version=settings.APP_VERSION,
+        description=(
+            "Personal Digital Threat Intelligence & Security Analysis Platform API. "
+            "Supports safe static, behavioral, and ML-assisted threat investigation."
+        ),
+        docs_url="/docs" if not settings.is_production else None,
+        redoc_url="/redoc" if not settings.is_production else None,
+        openapi_url="/openapi.json" if not settings.is_production else None,
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
+    app.add_middleware(SecurityHeadersMiddleware, is_production=settings.is_production)
+    app.add_middleware(RequestContextMiddleware)
+
+    register_rate_limiting(app, settings)
+    register_exception_handlers(app)
+
+    app.include_router(api_router, prefix=settings.API_PREFIX)
+
+    @app.get("/", include_in_schema=False)
+    async def root_status() -> dict[str, str]:
+        return {
+            "service": settings.APP_NAME,
+            "version": settings.APP_VERSION,
+            "health": f"{settings.API_PREFIX}/health",
+        }
+
+    return app
+
+
+app = create_app()

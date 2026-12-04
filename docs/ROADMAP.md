@@ -1,0 +1,14 @@
+# ShadowTrace — 10-Phase Development Roadmap
+
+| Phase | Scope | Key Deliverables | Status |
+| :--- | :--- | :--- | :--- |
+| **Phase 1** | Project Architecture & Setup | Folder structure, FastAPI core, config/logging/security headers, DB/Alembic scaffold, React+TS+Tailwind dark graphite shell, Docker Compose, Phase 1 tests | **In Progress** |
+| **Phase 2** | Authentication & Database | All 12 SQLAlchemy models, Alembic initial migration, Argon2id auth, JWT access+refresh rotation, RBAC (`owner`/`admin`/`analyst`/`viewer`), audit logging, auth UI | Pending |
+| **Phase 3** | URL Threat Analyzer | Lexical/structural parser, SSRF-safe redirect inspection, RDAP domain age, external intel adapter, `POST /api/analyze/url`, URL Analyzer UI | Pending |
+| **Phase 4** | File & Email Analysis | Safe static file quarantine/SHA-256/magic bytes/metadata inspector, EML/paste parser, SPF/DKIM/DMARC & phishing pattern engine, File & Email UIs | Pending |
+| **Phase 5** | Login Anomaly Detection | CSV validation, Pandas feature pipeline (hour/burst/IP/geo delta/fail ratio), `POST /api/analyze/login-logs`, sample logs, Login Monitoring UI | Pending |
+| **Phase 6** | Machine Learning Integration | URL classifier (`XGBoost` + `scikit-learn` eval: Precision/Recall/F1/Confusion Matrix), Login `IsolationForest`, model serialization & live inference | Pending |
+| **Phase 7** | Threat Intelligence Dashboard | Live PostgreSQL Overview metrics, Security Posture Score, Threat Correlation Engine, IOC Management (search/filter/paginate/export), Recharts & Three.js topology | Pending |
+| **Phase 8** | AI Assistant & Reporting | Grounded LLM assistant + deterministic rule fallback (`POST /api/assistant/chat`), ReportLab PDF incident reports (`GET/POST /api/reports`), Notification Center | Pending |
+| **Phase 9** | Security Hardening & Testing | Rate-limit stress tests, upload/SSRF abuse tests, RBAC isolation tests, full backend pytest + frontend Vitest/integration suites | Pending |
+| **Phase 10** | Deployment & Documentation | Production Docker build verification, environment hardening checklist, API reference polish, complete user & developer docs | Pending |
