@@ -1,10 +1,10 @@
-"""SQLAlchemy 2.x DeclarativeBase and shared ORM column mixins."""
+"""SQLAlchemy 2.x DeclarativeBase, portable column types, and shared ORM mixins."""
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, MetaData, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import JSON, DateTime, MetaData, Uuid, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 NAMING_CONVENTION = {
@@ -14,6 +14,9 @@ NAMING_CONVENTION = {
     "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
     "pk": "pk_%(table_name)s",
 }
+
+# Portable JSONB type: uses native JSONB on PostgreSQL and JSON on SQLite.
+JSONBType = JSON().with_variant(JSONB(), "postgresql")
 
 
 class Base(DeclarativeBase):
@@ -26,7 +29,7 @@ class UUIDPrimaryKeyMixin:
     """Provides a UUID primary key column portable across PostgreSQL and SQLite."""
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )

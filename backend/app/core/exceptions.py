@@ -57,6 +57,24 @@ class ResourceNotFoundError(ShadowTraceError):
         )
 
 
+class ResourceConflictError(ShadowTraceError):
+    def __init__(self, message: str = "Resource already exists.") -> None:
+        super().__init__(
+            message,
+            code="resource_conflict",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+
+class BadRequestError(ShadowTraceError):
+    def __init__(self, message: str = "Invalid request.") -> None:
+        super().__init__(
+            message,
+            code="bad_request",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
 def _error_payload(
     request: Request,
     *,

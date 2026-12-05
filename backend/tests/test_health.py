@@ -3,14 +3,14 @@
 from fastapi.testclient import TestClient
 
 
-def test_health_endpoint_returns_phase_1_metadata(client: TestClient) -> None:
+def test_health_endpoint_returns_phase_3_metadata(client: TestClient) -> None:
     response = client.get("/api/health")
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
     assert body["app"] == "ShadowTrace"
     assert body["environment"] == "test"
-    assert "Phase 1" in body["phase"]
+    assert "Phase 3" in body["phase"]
     assert "timestamp" in body
 
 
@@ -42,10 +42,13 @@ def test_architecture_status_reports_truthful_module_phases(client: TestClient) 
     response = client.get("/api/system/architecture")
     assert response.status_code == 200
     body = response.json()
-    assert body["current_phase"] == 1
+    assert body["current_phase"] == 3
     assert len(body["modules"]) == 10
-    module_ids = {m["id"] for m in body["modules"]}
-    assert {"overview", "url-analyzer", "file-analyzer", "email-intelligence", "login-monitoring"} <= module_ids
+    status_by_id = {m["id"]: m["status"] for m in body["modules"]}
+    assert status_by_id["auth"] == "active"
+    assert status_by_id["settings"] == "active"
+    assert status_by_id["url-analyzer"] == "active"
+    assert status_by_id["file-analyzer"] == "planned"
 
 
 def test_security_headers_and_request_id_are_enforced(client: TestClient) -> None:

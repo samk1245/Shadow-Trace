@@ -1,15 +1,19 @@
-import { ArrowRight, CheckCircle2, Database, Layers, Lock, Server } from "lucide-react";
+import { ArrowRight, CheckCircle2, Database, Layers, Lock, Server, ShieldCheck } from "lucide-react";
+import { Badge } from "../../components/ui/Badge";
+import { Card } from "../../components/ui/Card";
+import { StatusBanner } from "../../components/ui/StatusBanner";
+import type { RoleName, UserSummary, WorkspaceSummary } from "../../types/auth";
 import type { NavSectionId } from "../../types/navigation";
 import type {
   ArchitectureStatusResponse,
   HealthResponse,
   ReadinessResponse,
 } from "../../types/system";
-import { Badge } from "../../components/ui/Badge";
-import { Card } from "../../components/ui/Card";
-import { StatusBanner } from "../../components/ui/StatusBanner";
 
 interface OverviewWorkspaceProps {
+  user: UserSummary;
+  activeWorkspace: WorkspaceSummary;
+  activeRole: RoleName;
   health: HealthResponse | null;
   readiness: ReadinessResponse | null;
   architecture: ArchitectureStatusResponse | null;
@@ -20,6 +24,9 @@ interface OverviewWorkspaceProps {
 }
 
 export function OverviewWorkspace({
+  user,
+  activeWorkspace,
+  activeRole,
   health,
   readiness,
   architecture,
@@ -60,34 +67,42 @@ export function OverviewWorkspace({
         />
       ) : null}
 
-      {/* Hero Posture & Phase 1 Verification Panel */}
+      {/* Hero Posture & Phase 2 Verification Panel */}
       <Card elevated className="relative overflow-hidden border-slate-800/90">
         <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div className="max-w-2xl space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="emerald">Phase 1 · Architecture & Setup</Badge>
+              <Badge tone="emerald">Phase 3 · URL Threat Analyzer</Badge>
               <Badge tone="blue">{health ? `v${health.version}` : "Awaiting API"}</Badge>
+              <Badge tone="neutral">
+                {activeWorkspace.name} · {activeRole}
+              </Badge>
             </div>
             <h2 className="font-[var(--font-display)] text-2xl font-semibold tracking-tight text-slate-50">
               Platform Foundation & Runtime Telemetry
             </h2>
             <p className="text-sm leading-relaxed text-slate-400">
-              ShadowTrace separates live infrastructure diagnostics from unimplemented security
-              modules. Threat metrics and posture scores populate in Phase 7 once database tables
-              and ML analysis pipelines are active.
+              Signed in as <span className="text-slate-200">{user.full_name}</span> ({user.email}).
+              Database persistence, Argon2id auth, RBAC, and the SSRF-safe URL Threat Analyzer are
+              active. Full posture scoring and cross-module telemetry populate in Phase 7.
             </p>
           </div>
 
           <div className="flex shrink-0 flex-col items-start gap-2 rounded-xl border border-slate-800 bg-[#06070a] px-4 py-3 md:items-end">
             <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
-              Environment
+              Active Workspace
             </span>
             <span className="font-mono text-sm font-medium text-emerald-300">
-              {health ? `${health.environment} (${health.status})` : "Disconnected"}
+              {activeWorkspace.account_type} ({activeRole})
             </span>
-            <span className="font-mono text-[11px] text-slate-500">
-              {health ? new Date(health.timestamp).toLocaleTimeString() : "No live heartbeat"}
-            </span>
+            <button
+              type="button"
+              onClick={() => onNavigateModule("settings")}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-300 hover:text-sky-200"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Manage RBAC & Sessions</span>
+            </button>
           </div>
         </div>
       </Card>
@@ -147,8 +162,8 @@ export function OverviewWorkspace({
       {/* Honest Empty State for Posture Metrics (Phase 7) */}
       <StatusBanner
         variant="empty"
-        title="Security Posture & Threat Analytics Pending Phase 2–7"
-        description="No synthetic telemetry or mock threat counts are displayed. Live URL, file, email, login anomaly, and posture metrics will populate directly from PostgreSQL once Phases 2–7 are implemented."
+        title="Security Posture & Threat Analytics Pending Phases 3–7"
+        description="No synthetic telemetry or mock threat counts are displayed. Live URL, file, email, login anomaly, and posture metrics will populate directly from PostgreSQL once Phases 3–7 are implemented."
         actionLabel="Inspect Threat Intel Spec"
         onAction={() => onNavigateModule("threat-intelligence")}
       />
@@ -159,7 +174,7 @@ export function OverviewWorkspace({
           <div className="flex items-center gap-2">
             <Lock className="h-4 w-4 text-emerald-400" />
             <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
-              Phase 1 Active Security Controls
+              Active Security Controls
             </h3>
           </div>
           <ul className="mt-4 space-y-2.5">
@@ -167,8 +182,8 @@ export function OverviewWorkspace({
               "Strict Pydantic environment & secret validation",
               "Defensive HTTP security headers",
               "Request ID correlation & secret-redacted logging",
-              "Sliding-window rate limiting middleware",
-              "Async SQLAlchemy + Alembic migration harness",
+              "Argon2id hashing & JWT refresh rotation",
+              "Workspace RBAC & append-only audit ledger",
             ]).map((control) => (
               <li key={control} className="flex items-start gap-2.5 text-xs text-slate-300">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
@@ -193,6 +208,8 @@ export function OverviewWorkspace({
               const targetNav: NavSectionId = validNavIds.has(mod.id)
                 ? (mod.id as NavSectionId)
                 : "settings";
+              const isActive = mod.status === "active";
+              const isScaffolded = mod.status === "scaffolded";
               return (
                 <div
                   key={mod.id}
@@ -201,8 +218,10 @@ export function OverviewWorkspace({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-slate-100">{mod.name}</span>
-                      <Badge tone={mod.status === "scaffolded" ? "emerald" : "neutral"}>
-                        Phase {mod.target_phase}
+                      <Badge
+                        tone={isActive ? "emerald" : isScaffolded ? "blue" : "neutral"}
+                      >
+                        {isActive ? `Active · P${mod.target_phase}` : `Phase ${mod.target_phase}`}
                       </Badge>
                     </div>
                     <p className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
@@ -215,7 +234,7 @@ export function OverviewWorkspace({
                     onClick={() => onNavigateModule(targetNav)}
                     className="inline-flex shrink-0 items-center gap-1 self-start rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-emerald-500/40 hover:text-emerald-300 sm:self-center"
                   >
-                    <span>View Spec</span>
+                    <span>{isActive ? "Open" : "View Spec"}</span>
                     <ArrowRight className="h-3 w-3" />
                   </button>
                 </div>

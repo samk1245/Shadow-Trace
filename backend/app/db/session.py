@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -13,6 +13,16 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from app.core.config import Settings
+
+
+def _enable_sqlite_foreign_keys(engine: AsyncEngine) -> None:
+    """Ensure SQLite connections enforce ON DELETE CASCADE and FK integrity."""
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection: Any, _connection_record: Any) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
 
 def create_engine_for_settings(settings: Settings) -> AsyncEngine:
@@ -29,7 +39,10 @@ def create_engine_for_settings(settings: Settings) -> AsyncEngine:
         kwargs["max_overflow"] = settings.DB_MAX_OVERFLOW
         kwargs["pool_pre_ping"] = True
 
-    return create_async_engine(settings.DATABASE_URL, **kwargs)
+    engine = create_async_engine(settings.DATABASE_URL, **kwargs)
+    if settings.is_sqlite:
+        _enable_sqlite_foreign_keys(engine)
+    return engine
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

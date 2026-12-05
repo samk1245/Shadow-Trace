@@ -9,7 +9,9 @@ ShadowTrace helps individuals and small businesses safely investigate suspicious
 ## Current Build Status
 
 - **Phase 1 (Project Architecture & Setup):** Implemented & Verified (Architecture specs, DB schema design, FastAPI core + health/readiness/security middleware, Alembic scaffold, React + TypeScript + Tailwind dark-graphite frontend shell, Docker Compose).
-- **Phases 2–10:** Scheduled per [docs/ROADMAP.md](docs/ROADMAP.md) (not yet active).
+- **Phase 2 (Authentication & Database):** Implemented & Verified (All 12 ORM domain entities + `incident_indicator_links`, versioned Alembic initial migration, Argon2id credential hashing, JWT access/refresh rotation with replay detection, workspace RBAC `owner`/`admin`/`analyst`/`viewer`, append-only audit logs, and Auth + Workspace/Settings UI).
+- **Phase 3 (URL Threat Analyzer):** Implemented & Verified (Lexical/structural URL parser, SSRF guard blocking private/loopback/metadata/obfuscated IPs across redirect hops, RDAP domain-age lookup, VirusTotal/URLhaus adapters with Redis/memory cache, `POST /api/analyze/url`, scan history, and React URL Analyzer workspace).
+- **Phases 4–10:** Scheduled per [docs/ROADMAP.md](docs/ROADMAP.md) (not yet active).
 
 ## Architecture & Documentation
 
@@ -28,6 +30,7 @@ cd backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate | macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 

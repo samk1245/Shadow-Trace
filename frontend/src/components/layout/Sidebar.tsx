@@ -85,10 +85,10 @@ export function Sidebar({
               )}
             />
 
-            {!isCompact ? (
+              {!isCompact ? (
               <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
                 <span className="truncate">{section.label}</span>
-                {section.targetPhase > 1 ? (
+                {section.targetPhase > 3 ? (
                   <span className="rounded-md border border-slate-800 bg-slate-900/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
                     P{section.targetPhase}
                   </span>
@@ -148,9 +148,9 @@ export function Sidebar({
         {!collapsed ? (
           <div className="border-t border-slate-800/80 p-4">
             <div className="rounded-xl border border-slate-800/80 bg-[#0d1017] p-3">
-              <p className="text-xs font-medium text-slate-200">Phase 1 Foundation</p>
+              <p className="text-xs font-medium text-slate-200">Phase 3 · URL Threat Analyzer</p>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                Core architecture & telemetry active. P2–P8 modules show live schema specs.
+                Auth, RBAC, and SSRF-safe URL analysis active. P4–P8 modules show schema specs.
               </p>
             </div>
           </div>

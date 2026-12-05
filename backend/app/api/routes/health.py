@@ -30,7 +30,7 @@ async def health_check(settings: Settings = Depends(get_app_settings)) -> Health
         app=settings.APP_NAME,
         version=settings.APP_VERSION,
         environment=settings.APP_ENV,
-        phase="Phase 1: Project Architecture & Setup",
+        phase="Phase 3: URL Threat Analyzer",
         timestamp=datetime.now(UTC),
     )
 
@@ -84,14 +84,17 @@ async def architecture_status(
     return ArchitectureStatusResponse(
         platform=settings.APP_NAME,
         version=settings.APP_VERSION,
-        current_phase=1,
-        phase_name="Project Architecture & Setup",
+        current_phase=3,
+        phase_name="URL Threat Analyzer",
         security_controls=[
             "Strict Pydantic environment & secret validation",
             "Security headers (nosniff, X-Frame-Options DENY, Referrer-Policy, COOP)",
             "Request ID correlation & secret-redacted structured logging",
             "Sliding-window rate limiting middleware",
-            "Async SQLAlchemy engine & Alembic migration environment",
+            "All 12 SQLAlchemy 2.x models & Alembic versioned schema",
+            "Argon2id credential hashing & JWT refresh rotation with replay detection",
+            "Workspace-isolated RBAC (owner, admin, analyst, viewer) & audit ledger",
+            "SSRF-safe URL inspection blocking RFC-1918, loopback, and metadata IPs",
         ],
         modules=[
             ModulePhaseStatus(
@@ -100,23 +103,23 @@ async def architecture_status(
                 route_prefix="/api/dashboard/overview",
                 target_phase=7,
                 status="scaffolded",
-                summary="Phase 1 live backend health & architecture telemetry active; posture metrics arrive in Phase 7.",
+                summary="Phase 3 live backend health, auth context, and module telemetry active; posture metrics arrive in Phase 7.",
             ),
             ModulePhaseStatus(
                 id="auth",
                 name="Authentication & Workspace RBAC",
                 route_prefix="/api/auth",
                 target_phase=2,
-                status="planned",
-                summary="Argon2id hashing, JWT rotation, user sessions, and multi-user RBAC.",
+                status="active",
+                summary="Argon2id hashing, JWT access/refresh rotation, session revocation, and workspace RBAC active.",
             ),
             ModulePhaseStatus(
                 id="url-analyzer",
                 name="Intelligent URL Threat Analyzer",
                 route_prefix="/api/analyze/url",
                 target_phase=3,
-                status="planned",
-                summary="Lexical parsing, SSRF-safe redirect inspection, RDAP age, and ML phishing scoring.",
+                status="active",
+                summary="Lexical parser, SSRF-safe redirect inspection, RDAP domain age, and external intel adapter active.",
             ),
             ModulePhaseStatus(
                 id="file-analyzer",
@@ -171,8 +174,8 @@ async def architecture_status(
                 name="Workspace & Security Settings",
                 route_prefix="/api/settings",
                 target_phase=2,
-                status="planned",
-                summary="Session management, API integration status, RBAC roles, and audit log stream.",
+                status="active",
+                summary="Session management, API integration status, RBAC roles, and audit log stream active.",
             ),
         ],
     )

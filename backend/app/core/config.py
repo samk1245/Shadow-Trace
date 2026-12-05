@@ -110,6 +110,8 @@ class Settings(BaseSettings):
         url = self.DATABASE_URL
         if url.startswith("sqlite+aiosqlite://"):
             return url.replace("sqlite+aiosqlite://", "sqlite://", 1)
+        if url.startswith("postgresql+asyncpg://"):
+            return url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
         return url
 
 

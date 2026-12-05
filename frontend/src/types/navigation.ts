@@ -28,7 +28,7 @@ export const NAV_SECTIONS: NavSectionDefinition[] = [
     targetPhase: 1,
     endpoint: "/api/health & /api/dashboard/overview",
     description:
-      "Live backend telemetry and platform readiness in Phase 1; security posture score and real database threat metrics activate in Phase 7.",
+      "Live backend telemetry, authenticated workspace context, and platform readiness in Phase 2; security posture score and real database threat metrics activate in Phase 7.",
     securitySafeguards: [
       "Zero hardcoded telemetry metrics",
       "Real-time database & Redis health probing",

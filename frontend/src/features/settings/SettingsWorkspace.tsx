@@ -1,0 +1,889 @@
+import {
+  CheckCircle2,
+  KeyRound,
+  Laptop,
+  Lock,
+  ScrollText,
+  ShieldAlert,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Badge } from "../../components/ui/Badge";
+import { Card } from "../../components/ui/Card";
+import { StatusBanner } from "../../components/ui/StatusBanner";
+import { ApiClientError, authApi, settingsApi } from "../../lib/api";
+import { cn } from "../../lib/cn";
+import type {
+  AccountType,
+  AuditLogItem,
+  PaginationMeta,
+  RoleName,
+  SessionItem,
+  WorkspaceMemberItem,
+  WorkspaceSettingsResponse,
+} from "../../types/auth";
+
+type SettingsTab = "workspace" | "members" | "sessions" | "audit";
+
+interface SettingsWorkspaceProps {
+  activeRole: RoleName;
+  currentUserId: string;
+  onWorkspaceUpdated: () => Promise<void>;
+  onSignedOutAll: () => void;
+}
+
+const ROLE_TONE: Record<RoleName, "emerald" | "blue" | "amber" | "neutral"> = {
+  owner: "emerald",
+  admin: "blue",
+  analyst: "amber",
+  viewer: "neutral",
+};
+
+export function SettingsWorkspace({
+  activeRole,
+  currentUserId,
+  onWorkspaceUpdated,
+  onSignedOutAll,
+}: SettingsWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>("workspace");
+
+  const [settingsData, setSettingsData] = useState<WorkspaceSettingsResponse | null>(null);
+  const [members, setMembers] = useState<WorkspaceMemberItem[]>([]);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [auditMeta, setAuditMeta] = useState<PaginationMeta | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Workspace edit form
+  const [wsName, setWsName] = useState("");
+  const [wsType, setWsType] = useState<AccountType>("individual");
+  const [savingWs, setSavingWs] = useState(false);
+
+  // Password change form
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPw, setSavingPw] = useState(false);
+
+  // Add member form
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<"admin" | "analyst" | "viewer">("analyst");
+  const [addingMember, setAddingMember] = useState(false);
+
+  // Audit filters
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditActionFilter, setAuditActionFilter] = useState("");
+  const [auditStatusFilter, setAuditStatusFilter] = useState<"" | "success" | "failure" | "denied">("");
+  const [loadingAudit, setLoadingAudit] = useState(false);
+
+  const isAdminOrOwner = activeRole === "owner" || activeRole === "admin";
+  const isOwner = activeRole === "owner";
+
+  const loadCoreSettings = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [wsSettings, memberList, sessionList] = await Promise.all([
+        settingsApi.getSettings(),
+        settingsApi.getMembers(),
+        authApi.getSessions(),
+      ]);
+      setSettingsData(wsSettings);
+      setWsName(wsSettings.workspace.name);
+      setWsType(wsSettings.workspace.account_type);
+      setMembers(memberList);
+      setSessions(sessionList.sessions);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to load workspace settings.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadAuditLogs = useCallback(async () => {
+    if (!isAdminOrOwner) {
+      return;
+    }
+    setLoadingAudit(true);
+    try {
+      const data = await settingsApi.getAuditLogs({
+        page: auditPage,
+        pageSize: 15,
+        action: auditActionFilter,
+        status: auditStatusFilter,
+      });
+      setAuditLogs(data.items);
+      setAuditMeta(data.pagination);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to load workspace audit logs.",
+      );
+    } finally {
+      setLoadingAudit(false);
+    }
+  }, [auditActionFilter, auditPage, auditStatusFilter, isAdminOrOwner]);
+
+  useEffect(() => {
+    void loadCoreSettings();
+  }, [loadCoreSettings]);
+
+  useEffect(() => {
+    if (activeTab === "audit" && isAdminOrOwner) {
+      void loadAuditLogs();
+    }
+  }, [activeTab, isAdminOrOwner, loadAuditLogs]);
+
+  async function handleSaveWorkspace(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+    setSavingWs(true);
+    try {
+      await settingsApi.updateWorkspace({
+        name: wsName.trim(),
+        account_type: isOwner ? wsType : undefined,
+      });
+      await Promise.all([loadCoreSettings(), onWorkspaceUpdated()]);
+      setFeedback("Workspace settings saved.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update workspace.");
+    } finally {
+      setSavingWs(false);
+    }
+  }
+
+  async function handleChangePassword(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+    if (newPassword !== confirmPassword) {
+      setError("New password and confirmation do not match.");
+      return;
+    }
+    setSavingPw(true);
+    try {
+      const res = await authApi.changePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setFeedback(res.message);
+      await loadCoreSettings();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update password.");
+    } finally {
+      setSavingPw(false);
+    }
+  }
+
+  async function handleAddMember(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+    setAddingMember(true);
+    try {
+      await settingsApi.addMember({
+        email: inviteEmail.trim(),
+        role: inviteRole,
+      });
+      setInviteEmail("");
+      setFeedback("Member added to workspace.");
+      await loadCoreSettings();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to add member.");
+    } finally {
+      setAddingMember(false);
+    }
+  }
+
+  async function handleRoleChange(memberId: string, role: RoleName) {
+    setError(null);
+    setFeedback(null);
+    try {
+      await settingsApi.updateMemberRole(memberId, role);
+      setFeedback("Member RBAC role updated.");
+      await loadCoreSettings();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update member role.");
+    }
+  }
+
+  async function handleRemoveMember(memberId: string, email: string) {
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await settingsApi.removeMember(memberId);
+      setFeedback(res.message || `Removed ${email}.`);
+      await loadCoreSettings();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to remove member.");
+    }
+  }
+
+  async function handleRevokeSession(sessionId: string, isCurrent: boolean) {
+    setError(null);
+    setFeedback(null);
+    try {
+      await authApi.revokeSession(sessionId);
+      if (isCurrent) {
+        onSignedOutAll();
+        return;
+      }
+      setFeedback("Session revoked immediately.");
+      await loadCoreSettings();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to revoke session.");
+    }
+  }
+
+  async function handleLogoutAll(keepCurrent: boolean) {
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await authApi.logoutAll(keepCurrent);
+      if (!keepCurrent) {
+        onSignedOutAll();
+        return;
+      }
+      setFeedback(res.message);
+      await loadCoreSettings();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to revoke sessions.");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card elevated>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="emerald">Phase 2 Active</Badge>
+              <Badge tone={ROLE_TONE[activeRole]}>Role: {activeRole}</Badge>
+            </div>
+            <h2 className="mt-2 font-[var(--font-display)] text-2xl font-semibold tracking-tight text-slate-50">
+              Workspace, RBAC & Session Security
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Manage tenant metadata, team role assignments, active JWT sessions, integration status,
+              and append-only security audit logs.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { id: "workspace", label: "Workspace & Security", icon: Lock },
+                { id: "members", label: "Team & RBAC", icon: Users },
+                { id: "sessions", label: "Sessions", icon: Laptop },
+                { id: "audit", label: "Audit Logs", icon: ScrollText },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setError(null);
+                    setFeedback(null);
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition",
+                    selected
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                      : "border-slate-800 bg-[#06070a] text-slate-300 hover:border-slate-700 hover:text-white",
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Card>
+
+      {error ? (
+        <StatusBanner variant="error" title="Action Could Not Complete" description={error} />
+      ) : null}
+
+      {feedback ? (
+        <StatusBanner variant="success" title="Updated" description={feedback} />
+      ) : null}
+
+      {loading && !settingsData ? (
+        <StatusBanner
+          variant="loading"
+          title="Loading Workspace Controls"
+          description="Fetching workspace settings, member roster, and active session status..."
+        />
+      ) : null}
+
+      {/* TAB 1: WORKSPACE & INTEGRATIONS & PASSWORD */}
+      {activeTab === "workspace" && settingsData ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+              Tenant Workspace Configuration
+            </h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Slug: <code className="font-mono text-sky-300">{settingsData.workspace.slug}</code> ·{" "}
+              {settingsData.member_count} member(s)
+            </p>
+
+            <form onSubmit={(e) => void handleSaveWorkspace(e)} className="mt-4 space-y-4">
+              <div>
+                <label
+                  htmlFor="ws-name-input"
+                  className="block text-xs font-medium text-slate-300"
+                >
+                  Workspace Name
+                </label>
+                <input
+                  id="ws-name-input"
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  disabled={!isAdminOrOwner}
+                  value={wsName}
+                  onChange={(e) => setWsName(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-800 bg-[#06070a] px-3.5 py-2 text-sm text-slate-100 disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="ws-type-select"
+                  className="block text-xs font-medium text-slate-300"
+                >
+                  Account Type{" "}
+                  {!isOwner ? (
+                    <span className="font-normal text-slate-500">(Owner only)</span>
+                  ) : null}
+                </label>
+                <select
+                  id="ws-type-select"
+                  disabled={!isOwner}
+                  value={wsType}
+                  onChange={(e) => setWsType(e.target.value as AccountType)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-800 bg-[#06070a] px-3.5 py-2 text-sm text-slate-100 disabled:opacity-60"
+                >
+                  <option value="individual">Individual</option>
+                  <option value="business">Small Business</option>
+                </select>
+              </div>
+
+              {isAdminOrOwner ? (
+                <button
+                  type="submit"
+                  disabled={savingWs}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{savingWs ? "Saving..." : "Save Workspace"}</span>
+                </button>
+              ) : (
+                <p className="text-xs text-slate-400">
+                  Read-only view. Workspace modifications require{" "}
+                  <code className="font-mono text-sky-300">admin</code> or{" "}
+                  <code className="font-mono text-emerald-300">owner</code> privileges.
+                </p>
+              )}
+            </form>
+          </Card>
+
+          <div className="space-y-6">
+            <Card>
+              <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+                Server Integration Status
+              </h3>
+              <p className="mt-1 text-xs text-slate-400">
+                API keys remain strictly server-side; only configuration readiness is reported.
+              </p>
+
+              <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                {[
+                  {
+                    label: "VirusTotal API",
+                    configured: settingsData.integrations.virustotal_configured,
+                  },
+                  {
+                    label: "URLhaus Feed",
+                    configured: settingsData.integrations.urlhaus_configured,
+                  },
+                  {
+                    label: "LLM Assistant",
+                    configured: settingsData.integrations.llm_configured,
+                  },
+                  {
+                    label: "Redis Cache",
+                    configured: settingsData.integrations.redis_configured,
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className="flex items-center justify-between rounded-xl border border-slate-800/80 bg-[#06070a] px-3 py-2.5"
+                  >
+                    <span className="text-xs font-medium text-slate-200">{item.label}</span>
+                    <Badge tone={item.configured ? "emerald" : "neutral"}>
+                      {item.configured ? "Configured" : "Fallback"}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </Card>
+
+            <Card>
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-sky-400" />
+                <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+                  Update Account Password
+                </h3>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
+                Rotating your password automatically revokes all other active sessions.
+              </p>
+
+              <form onSubmit={(e) => void handleChangePassword(e)} className="mt-4 space-y-3">
+                <div>
+                  <label htmlFor="pw-current" className="block text-xs text-slate-300">
+                    Current Password
+                  </label>
+                  <input
+                    id="pw-current"
+                    type="password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-800 bg-[#06070a] px-3 py-2 text-sm text-slate-100"
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="pw-new" className="block text-xs text-slate-300">
+                      New Password
+                    </label>
+                    <input
+                      id="pw-new"
+                      type="password"
+                      required
+                      minLength={10}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-slate-800 bg-[#06070a] px-3 py-2 text-sm text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="pw-confirm" className="block text-xs text-slate-300">
+                      Confirm New Password
+                    </label>
+                    <input
+                      id="pw-confirm"
+                      type="password"
+                      required
+                      minLength={10}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-slate-800 bg-[#06070a] px-3 py-2 text-sm text-slate-100"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingPw}
+                  className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20 disabled:opacity-50"
+                >
+                  {savingPw ? "Updating..." : "Update Password"}
+                </button>
+              </form>
+            </Card>
+          </div>
+        </div>
+      ) : null}
+
+      {/* TAB 2: MEMBERS & RBAC */}
+      {activeTab === "members" ? (
+        <div className="space-y-6">
+          {isAdminOrOwner ? (
+            <Card>
+              <div className="flex items-center gap-2">
+                <UserPlus className="h-4 w-4 text-emerald-400" />
+                <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+                  Add Registered User to Workspace
+                </h3>
+              </div>
+              <form
+                onSubmit={(e) => void handleAddMember(e)}
+                className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+              >
+                <div className="flex-1">
+                  <label htmlFor="invite-email" className="block text-xs text-slate-300">
+                    Registered User Email
+                  </label>
+                  <input
+                    id="invite-email"
+                    type="email"
+                    required
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    placeholder="teammate@company.com"
+                    className="mt-1 w-full rounded-xl border border-slate-800 bg-[#06070a] px-3.5 py-2 text-sm text-slate-100"
+                  />
+                </div>
+                <div className="sm:w-44">
+                  <label htmlFor="invite-role" className="block text-xs text-slate-300">
+                    Role
+                  </label>
+                  <select
+                    id="invite-role"
+                    value={inviteRole}
+                    onChange={(e) =>
+                      setInviteRole(e.target.value as "admin" | "analyst" | "viewer")
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-800 bg-[#06070a] px-3 py-2 text-sm text-slate-100"
+                  >
+                    <option value="analyst">Analyst</option>
+                    <option value="viewer">Viewer</option>
+                    {isOwner ? <option value="admin">Admin</option> : null}
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  disabled={addingMember}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {addingMember ? "Adding..." : "Add Member"}
+                </button>
+              </form>
+            </Card>
+          ) : null}
+
+          <Card>
+            <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+              Workspace Roster ({members.length})
+            </h3>
+            <div className="mt-4 divide-y divide-slate-800/70">
+              {members.map((member) => {
+                const isSelf = member.user_id === currentUserId;
+                const canModifyTarget =
+                  isOwner || (isAdminOrOwner && member.role !== "owner" && member.role !== "admin");
+                return (
+                  <div
+                    key={member.id}
+                    className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-slate-100">
+                          {member.full_name}
+                        </span>
+                        <Badge tone={ROLE_TONE[member.role]}>{member.role}</Badge>
+                        {isSelf ? <Badge tone="neutral">You</Badge> : null}
+                      </div>
+                      <p className="mt-0.5 font-mono text-xs text-slate-400">{member.email}</p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {canModifyTarget ? (
+                        <>
+                          <select
+                            aria-label={`Change role for ${member.email}`}
+                            value={member.role}
+                            onChange={(e) =>
+                              void handleRoleChange(member.id, e.target.value as RoleName)
+                            }
+                            className="rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1.5 text-xs text-slate-200"
+                          >
+                            {isOwner ? <option value="owner">owner</option> : null}
+                            {isOwner ? <option value="admin">admin</option> : null}
+                            <option value="analyst">analyst</option>
+                            <option value="viewer">viewer</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveMember(member.id, member.email)}
+                            aria-label={`Remove ${member.email}`}
+                            className="rounded-lg border border-slate-800 bg-[#06070a] p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <span className="font-mono text-[11px] text-slate-500">
+                          Joined {new Date(member.joined_at).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+
+          {settingsData ? (
+            <Card>
+              <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+                RBAC Permission Matrix
+              </h3>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {settingsData.rbac_roles.map((roleInfo) => (
+                  <div
+                    key={roleInfo.role}
+                    className="rounded-xl border border-slate-800/80 bg-[#06070a] p-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <Badge tone={ROLE_TONE[roleInfo.role]}>{roleInfo.role}</Badge>
+                      <span className="font-mono text-[11px] text-slate-500">
+                        Level {roleInfo.level}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs text-slate-400">{roleInfo.summary}</p>
+                    <ul className="mt-2.5 space-y-1 text-[11px] text-slate-300">
+                      {roleInfo.permissions.map((perm) => (
+                        <li key={perm} className="flex items-start gap-1.5">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-emerald-400" />
+                          <span>{perm}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* TAB 3: ACTIVE SESSIONS */}
+      {activeTab === "sessions" ? (
+        <Card>
+          <div className="flex flex-col gap-3 border-b border-slate-800/80 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+                Active & Recent Sessions
+              </h3>
+              <p className="mt-1 text-xs text-slate-400">
+                Revoking a session immediately invalidates both its refresh and access JWTs.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleLogoutAll(true)}
+                className="rounded-xl border border-slate-700 bg-[#06070a] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-amber-400/50 hover:text-amber-300"
+              >
+                Revoke Other Sessions
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLogoutAll(false)}
+                className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+              >
+                Sign Out All Devices
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 divide-y divide-slate-800/70">
+            {sessions.map((sess) => (
+              <div
+                key={sess.id}
+                className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-slate-100">
+                      {sess.device_label ?? "Web Session"}
+                    </span>
+                    {sess.is_current ? <Badge tone="blue">Current</Badge> : null}
+                    <Badge tone={sess.is_active ? "emerald" : "neutral"}>
+                      {sess.is_active ? "Active" : "Revoked / Expired"}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 font-mono text-[11px] text-slate-400">
+                    IP: {sess.ip_address ?? "unknown"} · Created{" "}
+                    {new Date(sess.created_at).toLocaleString()} · Expires{" "}
+                    {new Date(sess.expires_at).toLocaleDateString()}
+                  </p>
+                </div>
+
+                {sess.is_active ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleRevokeSession(sess.id, sess.is_current)}
+                    className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-slate-800 bg-[#06070a] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-rose-500/40 hover:text-rose-300 sm:self-center"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>{sess.is_current ? "Sign Out" : "Revoke"}</span>
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
+      {/* TAB 4: AUDIT LOGS */}
+      {activeTab === "audit" ? (
+        !isAdminOrOwner ? (
+          <Card>
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+              <div>
+                <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+                  Owner or Admin Role Required
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  Workspace-wide append-only security audit logs are restricted by RBAC to{" "}
+                  <code className="font-mono text-emerald-300">owner</code> and{" "}
+                  <code className="font-mono text-sky-300">admin</code> roles. Your current role is{" "}
+                  <code className="font-mono text-slate-200">{activeRole}</code>.
+                </p>
+              </div>
+            </div>
+          </Card>
+        ) : (
+          <Card>
+            <div className="flex flex-col gap-3 border-b border-slate-800/80 pb-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+                  Security Audit Ledger
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Immutable event trail scoped strictly to this workspace.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={auditActionFilter}
+                  onChange={(e) => {
+                    setAuditActionFilter(e.target.value);
+                    setAuditPage(1);
+                  }}
+                  placeholder="Filter action (e.g. auth)"
+                  aria-label="Filter audit action"
+                  className="rounded-xl border border-slate-800 bg-[#06070a] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                />
+                <select
+                  aria-label="Filter audit status"
+                  value={auditStatusFilter}
+                  onChange={(e) => {
+                    setAuditStatusFilter(
+                      e.target.value as "" | "success" | "failure" | "denied",
+                    );
+                    setAuditPage(1);
+                  }}
+                  className="rounded-xl border border-slate-800 bg-[#06070a] px-3 py-1.5 text-xs text-slate-200"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="success">Success</option>
+                  <option value="failure">Failure</option>
+                  <option value="denied">Denied</option>
+                </select>
+              </div>
+            </div>
+
+            {loadingAudit ? (
+              <p className="py-6 text-xs text-slate-400">Loading audit events...</p>
+            ) : auditLogs.length === 0 ? (
+              <p className="py-6 text-xs text-slate-400">
+                No audit events matched the selected filter.
+              </p>
+            ) : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
+                      <th className="py-2 pr-3">Timestamp</th>
+                      <th className="py-2 pr-3">Action</th>
+                      <th className="py-2 pr-3">Actor</th>
+                      <th className="py-2 pr-3">Resource</th>
+                      <th className="py-2 pr-3">IP</th>
+                      <th className="py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {auditLogs.map((log) => (
+                      <tr key={log.id} className="text-slate-300">
+                        <td className="py-2.5 pr-3 font-mono text-[11px] whitespace-nowrap text-slate-400">
+                          {new Date(log.created_at).toLocaleString()}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono text-[11px] text-sky-300">
+                          {log.action}
+                        </td>
+                        <td className="py-2.5 pr-3 text-slate-300">
+                          {log.actor_email ?? "anonymous"}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
+                          {log.resource_type}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
+                          {log.ip_address ?? "—"}
+                        </td>
+                        <td className="py-2.5">
+                          <Badge
+                            tone={
+                              log.status === "success"
+                                ? "emerald"
+                                : log.status === "denied"
+                                  ? "red"
+                                  : "amber"
+                            }
+                          >
+                            {log.status}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {auditMeta && auditMeta.total_pages > 1 ? (
+              <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs text-slate-400">
+                <span>
+                  Page {auditMeta.page} of {auditMeta.total_pages} ({auditMeta.total_items} events)
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={auditPage <= 1}
+                    onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                    className="rounded-lg border border-slate-800 px-3 py-1 text-slate-200 disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={auditPage >= auditMeta.total_pages}
+                    onClick={() => setAuditPage((p) => p + 1)}
+                    className="rounded-lg border border-slate-800 px-3 py-1 text-slate-200 disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </Card>
+        )
+      ) : null}
+    </div>
+  );
+}
