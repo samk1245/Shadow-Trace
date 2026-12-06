@@ -1,18 +1,32 @@
-"""Threat analysis REST API routes (Phase 3: URL Threat Analyzer)."""
+"""Threat analysis REST API routes (URL, Static File, Email Phishing, and Login Logs)."""
 
 import math
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_app_settings, get_current_auth, get_db, require_role
 from app.core.config import Settings
-from app.core.exceptions import ResourceNotFoundError
-from app.models.analyses import UrlAnalysis
+from app.core.exceptions import BadRequestError, ResourceNotFoundError
+from app.models.analyses import EmailAnalysis, FileAnalysis, UrlAnalysis
 from app.schemas.common import PaginationMeta
+from app.schemas.file_email_analysis import (
+    EmailAnalysisListItem,
+    EmailAnalysisListResponse,
+    EmailAnalysisResponse,
+    EmailAnalyzeRequest,
+    FileAnalysisListItem,
+    FileAnalysisListResponse,
+    FileAnalysisResponse,
+)
+from app.schemas.login_analysis import (
+    LoginBatchListResponse,
+    LoginEventListResponse,
+    LoginLogAnalyzeResponse,
+)
 from app.schemas.url_analysis import (
     UrlAnalysisListItem,
     UrlAnalysisListResponse,
@@ -20,6 +34,18 @@ from app.schemas.url_analysis import (
     UrlAnalyzeRequest,
 )
 from app.services.auth_service import ensure_utc
+from app.services.email_analyzer import analyze_and_persist_email, email_record_to_response
+from app.services.file_analyzer import (
+    analyze_and_persist_file,
+    file_record_to_response,
+    read_upload_bounded,
+)
+from app.services.login_analyzer import (
+    analyze_and_persist_login_logs,
+    get_login_batch_detail,
+    list_login_batches,
+    list_login_events,
+)
 from app.services.url_analyzer import analyze_and_persist_url, url_record_to_response
 from app.services.url_features import normalize_and_parse_url
 
@@ -132,4 +158,313 @@ async def get_url_analysis_detail(
         features=parsed.features,
         rdap_status="ok" if record.domain_age_days is not None else "unavailable",
         network_status="ok" if record.redirect_chain else "skipped",
+    )
+
+
+@router.post(
+    "/file",
+    response_model=FileAnalysisResponse,
+    summary="Inspect an uploaded file statically without execution",
+)
+async def analyze_file(
+    request: Request,
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(require_role("analyst")),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> FileAnalysisResponse:
+    """Safely inspect uploaded file magic bytes, hashes, entropy, and static structure."""
+    filename, data = await read_upload_bounded(file, settings.MAX_UPLOAD_SIZE_BYTES)
+    return await analyze_and_persist_file(
+        db,
+        filename=filename,
+        data=data,
+        workspace_id=auth.workspace.id,
+        user_id=auth.user.id,
+        settings=settings,
+        request=request,
+    )
+
+
+@router.get(
+    "/file/history",
+    response_model=FileAnalysisListResponse,
+    summary="List recent static file analyses in the active workspace",
+)
+async def list_file_history(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=15, ge=1, le=100),
+    classification: Literal["benign", "suspicious", "malicious"] | None = Query(default=None),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> FileAnalysisListResponse:
+    """Return paginated file scan history scoped to the active workspace."""
+    filters = [FileAnalysis.workspace_id == auth.workspace.id]
+    if classification is not None:
+        filters.append(FileAnalysis.classification == classification)
+
+    total_items = int((await db.scalar(select(func.count(FileAnalysis.id)).where(*filters))) or 0)
+    total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
+    offset = (page - 1) * page_size
+
+    rows = (
+        await db.scalars(
+            select(FileAnalysis)
+            .where(*filters)
+            .order_by(FileAnalysis.created_at.desc())
+            .offset(offset)
+            .limit(page_size)
+        )
+    ).all()
+
+    return FileAnalysisListResponse(
+        items=[
+            FileAnalysisListItem(
+                id=row.id,
+                sanitized_filename=row.sanitized_filename,
+                declared_extension=row.declared_extension,
+                magic_type=row.magic_type,
+                file_size_bytes=row.file_size_bytes,
+                sha256_hash=row.sha256_hash,
+                risk_score=row.risk_score,
+                classification=row.classification,  # type: ignore[arg-type]
+                intel_verdict=row.intel_verdict,
+                created_at=ensure_utc(row.created_at),
+            )
+            for row in rows
+        ],
+        pagination=PaginationMeta(
+            page=page,
+            page_size=page_size,
+            total_items=total_items,
+            total_pages=total_pages,
+        ),
+    )
+
+
+@router.get(
+    "/file/{analysis_id}",
+    response_model=FileAnalysisResponse,
+    summary="Retrieve a saved static file analysis detail record",
+)
+async def get_file_analysis_detail(
+    analysis_id: uuid.UUID,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> FileAnalysisResponse:
+    """Fetch a persisted file analysis scoped to the active workspace."""
+    record = await db.scalar(
+        select(FileAnalysis).where(
+            FileAnalysis.id == analysis_id,
+            FileAnalysis.workspace_id == auth.workspace.id,
+        )
+    )
+    if record is None:
+        raise ResourceNotFoundError("File analysis record not found.")
+    return file_record_to_response(record)
+
+
+@router.post(
+    "/email",
+    response_model=EmailAnalysisResponse,
+    summary="Inspect pasted raw email headers and body for phishing and spoofing",
+)
+async def analyze_email(
+    payload: EmailAnalyzeRequest,
+    request: Request,
+    auth: AuthContext = Depends(require_role("analyst")),
+    db: AsyncSession = Depends(get_db),
+) -> EmailAnalysisResponse:
+    """Analyze pasted email headers, SPF/DKIM/DMARC, links, and social engineering cues."""
+    return await analyze_and_persist_email(
+        db,
+        payload=payload,
+        workspace_id=auth.workspace.id,
+        user_id=auth.user.id,
+        request=request,
+    )
+
+
+@router.post(
+    "/email/eml",
+    response_model=EmailAnalysisResponse,
+    summary="Upload and inspect a .eml RFC-5322 file without active rendering",
+)
+async def analyze_email_eml(
+    request: Request,
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(require_role("analyst")),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> EmailAnalysisResponse:
+    """Analyze an uploaded .eml file statically for spoofing and phishing lures."""
+    filename, data = await read_upload_bounded(file, settings.MAX_UPLOAD_SIZE_BYTES)
+    if not filename.lower().endswith((".eml", ".txt", ".msg")):
+        raise BadRequestError("Only .eml or .txt email message files are accepted for EML inspection.")
+    try:
+        raw_email = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raw_email = data.decode("latin-1", errors="replace")
+    return await analyze_and_persist_email(
+        db,
+        payload=EmailAnalyzeRequest(raw_email=raw_email, source_type="eml"),
+        workspace_id=auth.workspace.id,
+        user_id=auth.user.id,
+        request=request,
+    )
+
+
+@router.get(
+    "/email/history",
+    response_model=EmailAnalysisListResponse,
+    summary="List recent email phishing analyses in the active workspace",
+)
+async def list_email_history(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=15, ge=1, le=100),
+    classification: Literal["benign", "suspicious", "malicious"] | None = Query(default=None),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> EmailAnalysisListResponse:
+    """Return paginated email phishing history scoped to the active workspace."""
+    filters = [EmailAnalysis.workspace_id == auth.workspace.id]
+    if classification is not None:
+        filters.append(EmailAnalysis.classification == classification)
+
+    total_items = int((await db.scalar(select(func.count(EmailAnalysis.id)).where(*filters))) or 0)
+    total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
+    offset = (page - 1) * page_size
+
+    rows = (
+        await db.scalars(
+            select(EmailAnalysis)
+            .where(*filters)
+            .order_by(EmailAnalysis.created_at.desc())
+            .offset(offset)
+            .limit(page_size)
+        )
+    ).all()
+
+    return EmailAnalysisListResponse(
+        items=[
+            EmailAnalysisListItem(
+                id=row.id,
+                source_type=row.source_type,
+                sender_email=row.sender_email,
+                subject=row.subject,
+                spf_status=row.spf_status,
+                dkim_status=row.dkim_status,
+                dmarc_status=row.dmarc_status,
+                risk_score=row.risk_score,
+                classification=row.classification,  # type: ignore[arg-type]
+                created_at=ensure_utc(row.created_at),
+            )
+            for row in rows
+        ],
+        pagination=PaginationMeta(
+            page=page,
+            page_size=page_size,
+            total_items=total_items,
+            total_pages=total_pages,
+        ),
+    )
+
+
+@router.get(
+    "/email/{analysis_id}",
+    response_model=EmailAnalysisResponse,
+    summary="Retrieve a saved email phishing analysis detail record",
+)
+async def get_email_analysis_detail(
+    analysis_id: uuid.UUID,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> EmailAnalysisResponse:
+    """Fetch a persisted email analysis scoped to the active workspace."""
+    record = await db.scalar(
+        select(EmailAnalysis).where(
+            EmailAnalysis.id == analysis_id,
+            EmailAnalysis.workspace_id == auth.workspace.id,
+        )
+    )
+    if record is None:
+        raise ResourceNotFoundError("Email analysis record not found.")
+    return email_record_to_response(record)
+
+
+@router.post(
+    "/login-logs",
+    response_model=LoginLogAnalyzeResponse,
+    summary="Ingest an authentication CSV log batch and score anomalies via Isolation Forest",
+)
+async def analyze_login_logs(
+    request: Request,
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(require_role("analyst")),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> LoginLogAnalyzeResponse:
+    """Validate uploaded CSV login logs, engineer temporal/burst/geo features, and detect anomalies."""
+    filename, data = await read_upload_bounded(file, settings.MAX_UPLOAD_SIZE_BYTES)
+    return await analyze_and_persist_login_logs(
+        db,
+        filename=filename,
+        raw_bytes=data,
+        workspace_id=auth.workspace.id,
+        user_id=auth.user.id,
+        request=request,
+    )
+
+
+@router.get(
+    "/login-logs/batches",
+    response_model=LoginBatchListResponse,
+    summary="List recent login CSV ingestion batches in the active workspace",
+)
+async def get_login_batches(
+    limit: int = Query(default=20, ge=1, le=100),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> LoginBatchListResponse:
+    """Return summarized login log ingestion batches for the active workspace."""
+    return await list_login_batches(db, workspace_id=auth.workspace.id, limit=limit)
+
+
+@router.get(
+    "/login-logs/batches/{batch_id}",
+    response_model=LoginLogAnalyzeResponse,
+    summary="Retrieve scored events and summary for a login CSV import batch",
+)
+async def get_login_batch(
+    batch_id: uuid.UUID,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> LoginLogAnalyzeResponse:
+    """Fetch persisted login anomaly results for a specific import batch."""
+    return await get_login_batch_detail(db, workspace_id=auth.workspace.id, batch_id=batch_id)
+
+
+@router.get(
+    "/login-logs/events",
+    response_model=LoginEventListResponse,
+    summary="Paginate persisted login events in the active workspace",
+)
+async def get_login_events(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    batch_id: uuid.UUID | None = Query(default=None),
+    anomalous_only: bool = Query(default=False),
+    username: str | None = Query(default=None),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> LoginEventListResponse:
+    """Query login events scoped to the active workspace."""
+    return await list_login_events(
+        db,
+        workspace_id=auth.workspace.id,
+        page=page,
+        page_size=page_size,
+        batch_id=batch_id,
+        anomalous_only=anomalous_only,
+        username=username,
     )

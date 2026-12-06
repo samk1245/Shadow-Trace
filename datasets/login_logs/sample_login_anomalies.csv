@@ -1,0 +1,22 @@
+timestamp,username,source_ip,country_code,city,user_agent,status,failure_reason
+2026-12-05T09:02:11Z,alice.morgan@acme.sec,203.0.113.14,US,New York,Mozilla/5.0 Chrome/130,success,
+2026-12-05T09:15:40Z,bob.chen@acme.sec,203.0.113.22,US,San Francisco,Mozilla/5.0 Firefox/131,success,
+2026-12-05T09:32:05Z,carol.diaz@acme.sec,198.51.100.18,GB,London,Mozilla/5.0 Safari/17,success,
+2026-12-05T10:01:12Z,alice.morgan@acme.sec,203.0.113.14,US,New York,Mozilla/5.0 Chrome/130,success,
+2026-12-05T10:44:29Z,david.kim@acme.sec,198.51.100.41,CA,Toronto,Mozilla/5.0 Chrome/130,success,
+2026-12-05T11:20:10Z,bob.chen@acme.sec,203.0.113.22,US,San Francisco,Mozilla/5.0 Firefox/131,success,
+2026-12-05T14:05:55Z,carol.diaz@acme.sec,198.51.100.18,GB,London,Mozilla/5.0 Safari/17,success,
+2026-12-05T15:11:30Z,alice.morgan@acme.sec,203.0.113.14,US,New York,Mozilla/5.0 Chrome/130,success,
+2026-12-05T16:40:02Z,david.kim@acme.sec,198.51.100.41,CA,Toronto,Mozilla/5.0 Chrome/130,success,
+2026-12-05T17:12:19Z,bob.chen@acme.sec,203.0.113.22,US,San Francisco,Mozilla/5.0 Firefox/131,success,
+2026-12-05T02:14:01Z,alice.morgan@acme.sec,185.220.101.45,RU,Moscow,python-requests/2.32,failed,invalid_password
+2026-12-05T02:14:22Z,alice.morgan@acme.sec,185.220.101.45,RU,Moscow,python-requests/2.32,failed,invalid_password
+2026-12-05T02:14:48Z,alice.morgan@acme.sec,185.220.101.45,RU,Moscow,python-requests/2.32,failed,invalid_password
+2026-12-05T02:15:10Z,alice.morgan@acme.sec,185.220.101.45,RU,Moscow,python-requests/2.32,failed,invalid_password
+2026-12-05T02:15:35Z,alice.morgan@acme.sec,185.220.101.45,RU,Moscow,python-requests/2.32,failed,invalid_password
+2026-12-05T02:16:04Z,alice.morgan@acme.sec,185.220.101.45,RU,Moscow,python-requests/2.32,success,
+2026-12-05T03:05:11Z,bob.chen@acme.sec,91.132.147.88,DE,Frankfurt,curl/8.7.1,failed,invalid_password
+2026-12-05T03:05:25Z,carol.diaz@acme.sec,91.132.147.88,DE,Frankfurt,curl/8.7.1,failed,invalid_password
+2026-12-05T03:05:40Z,david.kim@acme.sec,91.132.147.88,DE,Frankfurt,curl/8.7.1,failed,invalid_password
+2026-12-05T03:05:59Z,eve.patel@acme.sec,91.132.147.88,DE,Frankfurt,curl/8.7.1,failed,invalid_password
+2026-12-05T15:32:00Z,alice.morgan@acme.sec,45.155.205.90,JP,Tokyo,Mozilla/5.0 Linux,success,

@@ -1,4 +1,14 @@
 import type {
+  EmailAnalysisListResponse,
+  EmailAnalysisResponse,
+  FileAnalysisListResponse,
+  FileAnalysisResponse,
+  LoginBatchListResponse,
+  LoginEventListResponse,
+  LoginLogAnalyzeResponse,
+  MlModelsTelemetryResponse,
+} from "../types/analyses";
+import type {
   AccountType,
   AuditLogListResponse,
   AuthResponse,
@@ -9,6 +19,23 @@ import type {
   WorkspaceSettingsResponse,
   WorkspaceSummary,
 } from "../types/auth";
+import type {
+  AssistantChatResponse,
+  AssistantHistoryTurn,
+  CorrelationRunResponse,
+  DashboardOverviewResponse,
+  IncidentListResponse,
+  IncidentStatus,
+  IocSource,
+  IocType,
+  NotificationListResponse,
+  ReportListResponse,
+  SecurityIncidentDetail,
+  SeverityLevel,
+  ThreatGraphResponse,
+  ThreatIndicatorItem,
+  ThreatIndicatorListResponse,
+} from "../types/intelligence";
 import type {
   ArchitectureStatusResponse,
   HealthResponse,
@@ -111,19 +138,8 @@ interface RequestOptions {
   timeoutMs?: number;
 }
 
-async function performFetch<T>(
-  path: string,
-  { method = "GET", body, auth = false, timeoutMs = 8000 }: RequestOptions,
-): Promise<{ ok: boolean; status: number; payload: T | { error?: { message?: string; code?: string } } | null }> {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
-
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-  };
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-  }
+function buildAuthHeaders(auth: boolean): Record<string, string> {
+  const headers: Record<string, string> = {};
   if (auth) {
     const accessToken = tokenStorage.getAccessToken();
     const workspaceId = tokenStorage.getWorkspaceId();
@@ -134,12 +150,39 @@ async function performFetch<T>(
       headers["X-Workspace-ID"] = workspaceId;
     }
   }
+  return headers;
+}
+
+async function performFetch<T>(
+  path: string,
+  { method = "GET", body, auth = false, timeoutMs = 10000 }: RequestOptions,
+): Promise<{
+  ok: boolean;
+  status: number;
+  payload: T | { error?: { message?: string; code?: string } } | null;
+}> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...buildAuthHeaders(auth),
+  };
+  if (body !== undefined && !isFormData) {
+    headers["Content-Type"] = "application/json";
+  }
 
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body:
+        body === undefined
+          ? undefined
+          : isFormData
+            ? (body as FormData)
+            : JSON.stringify(body),
       signal: controller.signal,
     });
 
@@ -227,10 +270,40 @@ async function requestJson<T>(path: string, options: RequestOptions = {}): Promi
   return result.payload as T;
 }
 
+async function requestBlob(path: string, retryOn401 = true): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "GET",
+    headers: buildAuthHeaders(true),
+  });
+
+  if (response.status === 401 && retryOn401) {
+    const refreshed = await refreshSessionTokens();
+    if (refreshed) {
+      return requestBlob(path, false);
+    }
+  }
+
+  if (!response.ok) {
+    let message = `Download from ${path} failed with HTTP ${response.status}.`;
+    try {
+      const errData = (await response.json()) as { error?: { message?: string } };
+      if (errData?.error?.message) {
+        message = errData.error.message;
+      }
+    } catch {
+      // Ignore non-JSON error bodies
+    }
+    throw new ApiClientError(message, response.status, "download_failed");
+  }
+
+  return response.blob();
+}
+
 export const systemApi = {
   getHealth: () => requestJson<HealthResponse>("/health"),
   getReadiness: () => requestJson<ReadinessResponse>("/ready"),
   getArchitecture: () => requestJson<ArchitectureStatusResponse>("/system/architecture"),
+  getMlModels: () => requestJson<MlModelsTelemetryResponse>("/system/ml-models"),
 };
 
 export const authApi = {
@@ -399,5 +472,325 @@ export const urlAnalyzerApi = {
   getDetail: (analysisId: string) =>
     requestJson<UrlAnalysisResponse>(`/analyze/url/${analysisId}`, {
       auth: true,
+    }),
+};
+
+export const fileAnalyzerApi = {
+  analyze: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return requestJson<FileAnalysisResponse>("/analyze/file", {
+      method: "POST",
+      auth: true,
+      timeoutMs: 20000,
+      body: form,
+    });
+  },
+
+  getHistory: (params?: {
+    page?: number;
+    pageSize?: number;
+    classification?: ThreatClassification | "";
+  }) => {
+    const search = new URLSearchParams();
+    search.set("page", String(params?.page ?? 1));
+    search.set("page_size", String(params?.pageSize ?? 8));
+    if (params?.classification) {
+      search.set("classification", params.classification);
+    }
+    return requestJson<FileAnalysisListResponse>(`/analyze/file/history?${search.toString()}`, {
+      auth: true,
+    });
+  },
+
+  getDetail: (analysisId: string) =>
+    requestJson<FileAnalysisResponse>(`/analyze/file/${analysisId}`, {
+      auth: true,
+    }),
+};
+
+export const emailAnalyzerApi = {
+  analyzePaste: (rawEmail: string) =>
+    requestJson<EmailAnalysisResponse>("/analyze/email", {
+      method: "POST",
+      auth: true,
+      timeoutMs: 15000,
+      body: { raw_email: rawEmail, source_type: "paste" },
+    }),
+
+  analyzeEml: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return requestJson<EmailAnalysisResponse>("/analyze/email/eml", {
+      method: "POST",
+      auth: true,
+      timeoutMs: 15000,
+      body: form,
+    });
+  },
+
+  getHistory: (params?: {
+    page?: number;
+    pageSize?: number;
+    classification?: ThreatClassification | "";
+  }) => {
+    const search = new URLSearchParams();
+    search.set("page", String(params?.page ?? 1));
+    search.set("page_size", String(params?.pageSize ?? 8));
+    if (params?.classification) {
+      search.set("classification", params.classification);
+    }
+    return requestJson<EmailAnalysisListResponse>(`/analyze/email/history?${search.toString()}`, {
+      auth: true,
+    });
+  },
+
+  getDetail: (analysisId: string) =>
+    requestJson<EmailAnalysisResponse>(`/analyze/email/${analysisId}`, {
+      auth: true,
+    }),
+};
+
+export const loginAnalyzerApi = {
+  analyzeCsv: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return requestJson<LoginLogAnalyzeResponse>("/analyze/login-logs", {
+      method: "POST",
+      auth: true,
+      timeoutMs: 20000,
+      body: form,
+    });
+  },
+
+  getBatches: (limit = 15) =>
+    requestJson<LoginBatchListResponse>(`/analyze/login-logs/batches?limit=${limit}`, {
+      auth: true,
+    }),
+
+  getBatchDetail: (batchId: string) =>
+    requestJson<LoginLogAnalyzeResponse>(`/analyze/login-logs/batches/${batchId}`, {
+      auth: true,
+    }),
+
+  getEvents: (params?: {
+    page?: number;
+    pageSize?: number;
+    batchId?: string;
+    anomalousOnly?: boolean;
+    username?: string;
+  }) => {
+    const search = new URLSearchParams();
+    search.set("page", String(params?.page ?? 1));
+    search.set("page_size", String(params?.pageSize ?? 25));
+    if (params?.batchId) {
+      search.set("batch_id", params.batchId);
+    }
+    if (params?.anomalousOnly) {
+      search.set("anomalous_only", "true");
+    }
+    if (params?.username?.trim()) {
+      search.set("username", params.username.trim());
+    }
+    return requestJson<LoginEventListResponse>(`/analyze/login-logs/events?${search.toString()}`, {
+      auth: true,
+    });
+  },
+};
+
+export const dashboardApi = {
+  getOverview: () => requestJson<DashboardOverviewResponse>("/dashboard/overview", { auth: true }),
+};
+
+export const threatsApi = {
+  list: (params?: {
+    page?: number;
+    pageSize?: number;
+    q?: string;
+    iocType?: IocType | "";
+    severity?: SeverityLevel | "";
+    source?: IocSource | "";
+    confirmedOnly?: boolean;
+  }) => {
+    const search = new URLSearchParams();
+    search.set("page", String(params?.page ?? 1));
+    search.set("page_size", String(params?.pageSize ?? 15));
+    if (params?.q?.trim()) {
+      search.set("q", params.q.trim());
+    }
+    if (params?.iocType) {
+      search.set("ioc_type", params.iocType);
+    }
+    if (params?.severity) {
+      search.set("severity", params.severity);
+    }
+    if (params?.source) {
+      search.set("source", params.source);
+    }
+    if (params?.confirmedOnly) {
+      search.set("confirmed_only", "true");
+    }
+    return requestJson<ThreatIndicatorListResponse>(`/threats?${search.toString()}`, {
+      auth: true,
+    });
+  },
+
+  create: (payload: {
+    ioc_type: IocType;
+    ioc_value: string;
+    category: string;
+    severity: SeverityLevel;
+    confidence: number;
+    is_confirmed_malicious: boolean;
+    tags: string[];
+    notes?: string;
+  }) =>
+    requestJson<ThreatIndicatorItem>("/threats", {
+      method: "POST",
+      auth: true,
+      body: payload,
+    }),
+
+  update: (
+    indicatorId: string,
+    payload: {
+      severity?: SeverityLevel;
+      is_confirmed_malicious?: boolean;
+      tags?: string[];
+      notes?: string;
+    },
+  ) =>
+    requestJson<ThreatIndicatorItem>(`/threats/${indicatorId}`, {
+      method: "PATCH",
+      auth: true,
+      body: payload,
+    }),
+
+  remove: (indicatorId: string) =>
+    requestJson<{ message: string }>(`/threats/${indicatorId}`, {
+      method: "DELETE",
+      auth: true,
+    }),
+
+  exportBlob: (params?: {
+    format?: "csv" | "json";
+    q?: string;
+    iocType?: IocType | "";
+    severity?: SeverityLevel | "";
+    confirmedOnly?: boolean;
+  }) => {
+    const search = new URLSearchParams();
+    search.set("format", params?.format ?? "csv");
+    if (params?.q?.trim()) {
+      search.set("q", params.q.trim());
+    }
+    if (params?.iocType) {
+      search.set("ioc_type", params.iocType);
+    }
+    if (params?.severity) {
+      search.set("severity", params.severity);
+    }
+    if (params?.confirmedOnly) {
+      search.set("confirmed_only", "true");
+    }
+    return requestBlob(`/threats/export?${search.toString()}`);
+  },
+
+  getGraph: () => requestJson<ThreatGraphResponse>("/threats/graph", { auth: true }),
+
+  correlate: () =>
+    requestJson<CorrelationRunResponse>("/threats/correlate", {
+      method: "POST",
+      auth: true,
+    }),
+};
+
+export const incidentsApi = {
+  list: (params?: {
+    page?: number;
+    pageSize?: number;
+    status?: IncidentStatus | "";
+    severity?: SeverityLevel | "";
+  }) => {
+    const search = new URLSearchParams();
+    search.set("page", String(params?.page ?? 1));
+    search.set("page_size", String(params?.pageSize ?? 15));
+    if (params?.status) {
+      search.set("status", params.status);
+    }
+    if (params?.severity) {
+      search.set("severity", params.severity);
+    }
+    return requestJson<IncidentListResponse>(`/incidents?${search.toString()}`, {
+      auth: true,
+    });
+  },
+
+  getDetail: (incidentId: string) =>
+    requestJson<SecurityIncidentDetail>(`/incidents/${incidentId}`, { auth: true }),
+
+  create: (payload: {
+    title: string;
+    description: string;
+    severity: SeverityLevel;
+    risk_score: number;
+    recommendations?: string[];
+  }) =>
+    requestJson<SecurityIncidentDetail>("/incidents", {
+      method: "POST",
+      auth: true,
+      body: payload,
+    }),
+
+  update: (
+    incidentId: string,
+    payload: {
+      status?: IncidentStatus;
+      severity?: SeverityLevel;
+      description?: string;
+      recommendations?: string[];
+    },
+  ) =>
+    requestJson<SecurityIncidentDetail>(`/incidents/${incidentId}`, {
+      method: "PATCH",
+      auth: true,
+      body: payload,
+    }),
+};
+
+export const reportsApi = {
+  list: () => requestJson<ReportListResponse>("/reports", { auth: true }),
+  downloadPdf: (incidentId: string) => requestBlob(`/reports/${incidentId}/pdf`),
+};
+
+export const notificationsApi = {
+  list: (unreadOnly = false) =>
+    requestJson<NotificationListResponse>(`/notifications?unread_only=${unreadOnly}`, {
+      auth: true,
+    }),
+  markRead: (notificationId: string) =>
+    requestJson(`/notifications/${notificationId}/read`, {
+      method: "PATCH",
+      auth: true,
+    }),
+  markAllRead: () =>
+    requestJson<{ message: string }>("/notifications/read-all", {
+      method: "POST",
+      auth: true,
+    }),
+};
+
+export const assistantApi = {
+  chat: (payload: {
+    message: string;
+    context_type: "workspace" | "url" | "file" | "email" | "login" | "incident";
+    context_id?: string | null;
+    history?: AssistantHistoryTurn[];
+  }) =>
+    requestJson<AssistantChatResponse>("/assistant/chat", {
+      method: "POST",
+      auth: true,
+      timeoutMs: 18000,
+      body: payload,
     }),
 };

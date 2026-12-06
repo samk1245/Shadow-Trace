@@ -2,27 +2,31 @@
 
 **Personal Digital Threat Intelligence & Security Analysis Platform**
 
-ShadowTrace helps individuals and small businesses safely investigate suspicious URLs, static files, emails, and authentication logs using explainable machine learning, threat intelligence correlation, and structured incident reporting.
+ShadowTrace helps individuals and small businesses safely investigate suspicious URLs, static files, emails, and authentication logs using explainable machine learning, cross-module threat correlation, and structured PDF incident reporting.
 
 ---
 
-## Current Build Status
+## Platform Status (All 10 Phases Complete)
 
-- **Phase 1 (Project Architecture & Setup):** Implemented & Verified (Architecture specs, DB schema design, FastAPI core + health/readiness/security middleware, Alembic scaffold, React + TypeScript + Tailwind dark-graphite frontend shell, Docker Compose).
-- **Phase 2 (Authentication & Database):** Implemented & Verified (All 12 ORM domain entities + `incident_indicator_links`, versioned Alembic initial migration, Argon2id credential hashing, JWT access/refresh rotation with replay detection, workspace RBAC `owner`/`admin`/`analyst`/`viewer`, append-only audit logs, and Auth + Workspace/Settings UI).
-- **Phase 3 (URL Threat Analyzer):** Implemented & Verified (Lexical/structural URL parser, SSRF guard blocking private/loopback/metadata/obfuscated IPs across redirect hops, RDAP domain-age lookup, VirusTotal/URLhaus adapters with Redis/memory cache, `POST /api/analyze/url`, scan history, and React URL Analyzer workspace).
-- **Phases 4–10:** Scheduled per [docs/ROADMAP.md](docs/ROADMAP.md) (not yet active).
+- **Phases 1–2 (Core Architecture, Database & Auth):** FastAPI + Pydantic v2 gateway, security headers, sliding-window rate limiting, all 12 PostgreSQL/SQLAlchemy 2.x tables + Alembic migrations, Argon2id credential hashing, JWT access/refresh rotation with replay detection, workspace RBAC (`owner`/`admin`/`analyst`/`viewer`), and append-only audit logging.
+- **Phase 3 (URL Threat Analyzer):** Lexical/structural parser, SSRF guard blocking private/loopback/metadata/obfuscated IPs across redirect hops, RDAP domain-age lookup, and VirusTotal/URLhaus adapters with Redis/memory caching.
+- **Phase 4 (Static File & Email Phishing Analysis):** Zero-execution static file inspection (magic bytes, double-extension/bidi spoofing, Shannon entropy, ZIP/OOXML macro & script scanning, SHA-256 hash intel) and RFC-5322/`.eml` email parser (SPF/DKIM/DMARC, Reply-To spoofing, deceptive HTML anchor links, BEC/urgency scoring).
+- **Phases 5–6 (Login Anomaly Detection & Live ML Integration):** Pandas CSV validation and temporal/burst/geo-jump feature engineering paired with trained **XGBoost** URL classification (`ml/url/train.py`) and **Isolation Forest** login anomaly scoring (`ml/login/train.py`), serialized into `ml/artifacts/` and `backend/ml_artifacts/`.
+- **Phases 7–8 (Threat Intel Dashboard, AI Assistant & PDF Reports):** Live Security Posture Score, automatic cross-module Threat Correlation Engine, IOC CRUD + formula-safe CSV/JSON export, Recharts trends & Three.js 3D topology graph, grounded AI Security Assistant (server-side LLM + deterministic offline fallback), Notification Center, and ReportLab PDF incident briefs.
+- **Phases 9–10 (Hardening, Verification & Deployment):** Comprehensive pytest & Vitest integration suites covering SSRF, upload limits, rate limiting, CSV neutralization, RBAC, and tenant isolation; non-root backend Docker container and complete API/security documentation.
 
 ## Architecture & Documentation
 
 - [System Architecture](docs/ARCHITECTURE.md)
 - [Database Schema](docs/DATABASE_SCHEMA.md)
 - [10-Phase Development Roadmap](docs/ROADMAP.md)
+- [REST API Reference](docs/API_REFERENCE.md)
+- [Security & Production Hardening Checklist](docs/SECURITY_HARDENING.md)
 
 ## Quick Start (Local Development)
 
 ### 1. Environment Configuration
-Copy `.env.example` to `.env` and set a strong `JWT_SECRET_KEY` (required outside `development` mode).
+Copy `.env.example` to `.env` and set a cryptographic `JWT_SECRET_KEY` (required outside `development`/`test` mode).
 
 ### 2. Backend Setup (Python 3.12+)
 ```bash
@@ -34,7 +38,13 @@ alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
-Run backend tests:
+Retrain ML classifiers (optional; pre-trained models ship in `backend/ml_artifacts/` and `ml/artifacts/`):
+```bash
+backend/.venv/Scripts/python.exe ml/url/train.py
+backend/.venv/Scripts/python.exe ml/login/train.py
+```
+
+Run backend test suite:
 ```bash
 cd backend
 pytest
@@ -47,11 +57,11 @@ npm install
 npm run dev
 ```
 
-Run frontend checks & tests:
+Run frontend typecheck, tests, and production build:
 ```bash
 cd frontend
 npm run typecheck
-npm test
+npm test -- --run
 npm run build
 ```
 
@@ -59,3 +69,5 @@ npm run build
 ```bash
 docker compose up --build
 ```
+- Backend API: `http://localhost:8000` (`/api/health`, `/api/ready`, `/docs` in non-production)
+- Frontend UI: `http://localhost:5173`

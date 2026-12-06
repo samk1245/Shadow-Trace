@@ -1,12 +1,14 @@
 """Health, readiness, and platform architecture verification endpoints."""
 
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from app.api.deps import check_redis_health, get_app_settings
 from app.core.config import Settings
 from app.db.session import check_database_health
+from app.services.ml_inference import get_ml_models_telemetry
 from app.schemas.common import (
     ArchitectureStatusResponse,
     DependencyStatus,
@@ -30,7 +32,7 @@ async def health_check(settings: Settings = Depends(get_app_settings)) -> Health
         app=settings.APP_NAME,
         version=settings.APP_VERSION,
         environment=settings.APP_ENV,
-        phase="Phase 3: URL Threat Analyzer",
+        phase="Phase 10: Complete Threat Intelligence Platform",
         timestamp=datetime.now(UTC),
     )
 
@@ -84,8 +86,8 @@ async def architecture_status(
     return ArchitectureStatusResponse(
         platform=settings.APP_NAME,
         version=settings.APP_VERSION,
-        current_phase=3,
-        phase_name="URL Threat Analyzer",
+        current_phase=10,
+        phase_name="Full Platform Operational",
         security_controls=[
             "Strict Pydantic environment & secret validation",
             "Security headers (nosniff, X-Frame-Options DENY, Referrer-Policy, COOP)",
@@ -95,6 +97,9 @@ async def architecture_status(
             "Argon2id credential hashing & JWT refresh rotation with replay detection",
             "Workspace-isolated RBAC (owner, admin, analyst, viewer) & audit ledger",
             "SSRF-safe URL inspection blocking RFC-1918, loopback, and metadata IPs",
+            "Zero-execution static file inspection & RFC-5322/EML phishing analyzer",
+            "XGBoost URL classifier & Isolation Forest login anomaly scoring",
+            "Cross-module Threat Correlation Engine, Security Posture Score & ReportLab PDF export",
         ],
         modules=[
             ModulePhaseStatus(
@@ -102,8 +107,8 @@ async def architecture_status(
                 name="Overview & Posture Console",
                 route_prefix="/api/dashboard/overview",
                 target_phase=7,
-                status="scaffolded",
-                summary="Phase 3 live backend health, auth context, and module telemetry active; posture metrics arrive in Phase 7.",
+                status="active",
+                summary="Live workspace Security Posture Score, PostgreSQL telemetry KPIs, Recharts trends, and ML status active.",
             ),
             ModulePhaseStatus(
                 id="auth",
@@ -119,55 +124,55 @@ async def architecture_status(
                 route_prefix="/api/analyze/url",
                 target_phase=3,
                 status="active",
-                summary="Lexical parser, SSRF-safe redirect inspection, RDAP domain age, and external intel adapter active.",
+                summary="Lexical parser, SSRF-safe redirect inspection, RDAP domain age, external intel, and XGBoost ML active.",
             ),
             ModulePhaseStatus(
                 id="file-analyzer",
                 name="Suspicious File Analyzer",
                 route_prefix="/api/analyze/file",
                 target_phase=4,
-                status="planned",
-                summary="Zero-execution static metadata inspection, SHA-256 hashing, and hash intel lookup.",
+                status="active",
+                summary="Zero-execution magic-byte validation, SHA-256 hashing, archive/macro inspection, and hash intel active.",
             ),
             ModulePhaseStatus(
                 id="email-intelligence",
                 name="Email Phishing Intelligence",
                 route_prefix="/api/analyze/email",
                 target_phase=4,
-                status="planned",
-                summary="EML/raw parser, SPF/DKIM/DMARC evaluation, spoofing & social-engineering cues.",
+                status="active",
+                summary="EML/raw parser, SPF/DKIM/DMARC evaluation, spoofing & social-engineering cues active.",
             ),
             ModulePhaseStatus(
                 id="login-monitoring",
                 name="Login Anomaly Detection",
                 route_prefix="/api/analyze/login-logs",
                 target_phase=5,
-                status="planned",
-                summary="CSV auth log pipeline with Isolation Forest anomaly detection & explainability.",
+                status="active",
+                summary="Pandas CSV validation & Isolation Forest behavioral anomaly detection active.",
             ),
             ModulePhaseStatus(
                 id="threat-intelligence",
                 name="Threat Intelligence & IOC Center",
                 route_prefix="/api/threats",
                 target_phase=7,
-                status="planned",
-                summary="Cross-module IOC correlation, filtering, pagination, and indicator export.",
+                status="active",
+                summary="Cross-module IOC correlation, filtering, pagination, export, and 3D threat topology active.",
             ),
             ModulePhaseStatus(
                 id="ai-assistant",
                 name="AI Security Assistant",
                 route_prefix="/api/assistant/chat",
                 target_phase=8,
-                status="planned",
-                summary="Grounded LLM security explainer with deterministic rule-based offline fallback.",
+                status="active",
+                summary="Grounded LLM security explainer with deterministic rule-based offline fallback active.",
             ),
             ModulePhaseStatus(
                 id="incident-reports",
                 name="Incident Reports & PDF Export",
                 route_prefix="/api/reports",
                 target_phase=8,
-                status="planned",
-                summary="Automated incident tracking and ReportLab PDF investigation briefs.",
+                status="active",
+                summary="Automated incident tracking and sanitized ReportLab PDF investigation briefs active.",
             ),
             ModulePhaseStatus(
                 id="settings",
@@ -179,3 +184,12 @@ async def architecture_status(
             ),
         ],
     )
+
+
+@router.get(
+    "/system/ml-models",
+    summary="Inspect loaded ML classifiers, versions, and evaluation metrics",
+)
+async def ml_models_status() -> dict[str, Any]:
+    """Return active model availability, feature counts, and benchmark evaluation metrics."""
+    return get_ml_models_telemetry()

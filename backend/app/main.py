@@ -58,6 +58,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
 
+    register_rate_limiting(app, settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
@@ -69,7 +70,6 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware, is_production=settings.is_production)
     app.add_middleware(RequestContextMiddleware)
 
-    register_rate_limiting(app, settings)
     register_exception_handlers(app)
 
     app.include_router(api_router, prefix=settings.API_PREFIX)

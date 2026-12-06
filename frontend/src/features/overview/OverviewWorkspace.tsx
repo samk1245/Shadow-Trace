@@ -1,8 +1,35 @@
-import { ArrowRight, CheckCircle2, Database, Layers, Lock, Server, ShieldCheck } from "lucide-react";
+import {
+  Activity,
+  ArrowRight,
+  Brain,
+  CheckCircle2,
+  Database,
+  Layers,
+  Lock,
+  Radar,
+  Server,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import { dashboardApi } from "../../lib/api";
+import { cn } from "../../lib/cn";
 import type { RoleName, UserSummary, WorkspaceSummary } from "../../types/auth";
+import type { DashboardOverviewResponse } from "../../types/intelligence";
 import type { NavSectionId } from "../../types/navigation";
 import type {
   ArchitectureStatusResponse,
@@ -35,6 +62,9 @@ export function OverviewWorkspace({
   onRetry,
   onNavigateModule,
 }: OverviewWorkspaceProps) {
+  const [overview, setOverview] = useState<DashboardOverviewResponse | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+
   const validNavIds = new Set<string>([
     "overview",
     "url-analyzer",
@@ -47,13 +77,40 @@ export function OverviewWorkspace({
     "settings",
   ]);
 
+  const loadOverview = useCallback(async () => {
+    setOverviewLoading(true);
+    try {
+      const data = await dashboardApi.getOverview();
+      setOverview(data);
+    } catch {
+      setOverview(null);
+    } finally {
+      setOverviewLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview, activeWorkspace.id]);
+
+  const postureScore = overview?.posture_score ?? activeWorkspace.posture_score ?? 100;
+  const postureGrade = overview?.posture_grade ?? "Strong";
+  const severityChartData = overview
+    ? [
+        { level: "Low", count: overview.severity_distribution.low },
+        { level: "Medium", count: overview.severity_distribution.medium },
+        { level: "High", count: overview.severity_distribution.high },
+        { level: "Critical", count: overview.severity_distribution.critical },
+      ]
+    : [];
+
   return (
     <div className="space-y-6">
       {isLoading && !health ? (
         <StatusBanner
           variant="loading"
           title="Connecting to ShadowTrace Backend"
-          description="Probing /api/health, /api/ready, and /api/system/architecture..."
+          description="Probing /api/health, /api/ready, and /api/dashboard/overview..."
         />
       ) : null}
 
@@ -67,12 +124,14 @@ export function OverviewWorkspace({
         />
       ) : null}
 
-      {/* Hero Posture & Phase 2 Verification Panel */}
+      {/* Hero Posture & Workspace Summary */}
       <Card elevated className="relative overflow-hidden border-slate-800/90">
         <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div className="max-w-2xl space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="emerald">Phase 3 · URL Threat Analyzer</Badge>
+              <Badge tone="emerald">
+                {health ? health.phase : "ShadowTrace Threat Intel Platform"}
+              </Badge>
               <Badge tone="blue">{health ? `v${health.version}` : "Awaiting API"}</Badge>
               <Badge tone="neutral">
                 {activeWorkspace.name} · {activeRole}
@@ -83,29 +142,218 @@ export function OverviewWorkspace({
             </h2>
             <p className="text-sm leading-relaxed text-slate-400">
               Signed in as <span className="text-slate-200">{user.full_name}</span> ({user.email}).
-              Database persistence, Argon2id auth, RBAC, and the SSRF-safe URL Threat Analyzer are
-              active. Full posture scoring and cross-module telemetry populate in Phase 7.
+              All telemetry below is computed directly from live database scans, correlated IOCs,
+              and trained ML classifiers in this workspace.
             </p>
+            {overview?.posture_factors ? (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {overview.posture_factors.slice(0, 3).map((factor) => (
+                  <span
+                    key={factor}
+                    className="rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 font-mono text-[11px] text-slate-300"
+                  >
+                    {factor}
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
 
-          <div className="flex shrink-0 flex-col items-start gap-2 rounded-xl border border-slate-800 bg-[#06070a] px-4 py-3 md:items-end">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
-              Active Workspace
-            </span>
-            <span className="font-mono text-sm font-medium text-emerald-300">
-              {activeWorkspace.account_type} ({activeRole})
-            </span>
-            <button
-              type="button"
-              onClick={() => onNavigateModule("settings")}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-300 hover:text-sky-200"
+          <div className="flex shrink-0 items-center gap-4 rounded-2xl border border-slate-800 bg-[#06070a] px-5 py-4">
+            <div
+              className={cn(
+                "font-[var(--font-display)] text-4xl font-bold tabular-nums",
+                postureScore >= 85
+                  ? "text-emerald-400"
+                  : postureScore >= 65
+                    ? "text-sky-400"
+                    : postureScore >= 40
+                      ? "text-amber-300"
+                      : "text-rose-400",
+              )}
             >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>Manage RBAC & Sessions</span>
-            </button>
+              {postureScore}
+            </div>
+            <div className="space-y-1 text-xs">
+              <div className="font-semibold text-slate-100">Security Posture</div>
+              <Badge
+                tone={
+                  postureGrade === "Strong"
+                    ? "emerald"
+                    : postureGrade === "Guarded"
+                      ? "blue"
+                      : postureGrade === "Elevated"
+                        ? "amber"
+                        : "red"
+                }
+              >
+                {postureGrade}
+              </Badge>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateModule("threat-intelligence")}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-300 hover:text-sky-200"
+                >
+                  <ShieldCheck className="h-3 w-3" />
+                  <span>Inspect IOCs</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </Card>
+
+      {/* Live Workspace KPIs */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Inspected Artifacts</span>
+            <Radar className="h-4 w-4 text-emerald-400" />
+          </div>
+          <p className="mt-2 font-[var(--font-display)] text-2xl font-bold text-slate-100">
+            {overview
+              ? overview.module_counts.url_scans +
+                overview.module_counts.file_scans +
+                overview.module_counts.email_scans
+              : overviewLoading
+                ? "…"
+                : 0}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-slate-400">
+            URL {overview?.module_counts.url_scans ?? 0} · File{" "}
+            {overview?.module_counts.file_scans ?? 0} · Email{" "}
+            {overview?.module_counts.email_scans ?? 0}
+          </p>
+        </Card>
+
+        <Card>
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Login Anomalies</span>
+            <Activity className="h-4 w-4 text-sky-400" />
+          </div>
+          <p className="mt-2 font-[var(--font-display)] text-2xl font-bold text-slate-100">
+            {overview?.module_counts.anomalous_logins ?? (overviewLoading ? "…" : 0)}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-slate-400">
+            Out of {overview?.module_counts.login_events ?? 0} ingested login events
+          </p>
+        </Card>
+
+        <Card>
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Tracked IOCs</span>
+            <ShieldAlert className="h-4 w-4 text-amber-400" />
+          </div>
+          <p className="mt-2 font-[var(--font-display)] text-2xl font-bold text-slate-100">
+            {overview?.module_counts.total_iocs ?? (overviewLoading ? "…" : 0)}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-slate-400">
+            {overview?.module_counts.confirmed_malicious_iocs ?? 0} confirmed malicious
+          </p>
+        </Card>
+
+        <Card>
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Open Incidents</span>
+            <Lock className="h-4 w-4 text-rose-400" />
+          </div>
+          <p className="mt-2 font-[var(--font-display)] text-2xl font-bold text-slate-100">
+            {overview?.module_counts.open_incidents ?? (overviewLoading ? "…" : 0)}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-slate-400">
+            {overview?.module_counts.unread_notifications ?? 0} unread alerts
+          </p>
+        </Card>
+      </div>
+
+      {/* Recharts Trend & Severity Analytics + ML Telemetry */}
+      {overview ? (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <div className="flex items-center justify-between">
+              <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                14-Day Threat & Scan Activity
+              </h3>
+              <span className="font-mono text-[11px] text-slate-400">
+                Malicious: {overview.classification_totals.malicious} · Suspicious:{" "}
+                {overview.classification_totals.suspicious}
+              </span>
+            </div>
+            <div className="mt-4 h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={overview.activity_trend}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis dataKey="date" stroke="#94a3b8" fontSize={10} tickFormatter={(v) => String(v).slice(5)} />
+                  <YAxis stroke="#94a3b8" fontSize={10} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#0a0c10",
+                      borderColor: "#1e293b",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Area type="monotone" dataKey="url" name="URLs" stroke="#10b981" fill="#10b981" fillOpacity={0.18} />
+                  <Area type="monotone" dataKey="email" name="Emails" stroke="#38bdf8" fill="#38bdf8" fillOpacity={0.18} />
+                  <Area type="monotone" dataKey="file" name="Files" stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.18} />
+                  <Area type="monotone" dataKey="login_anomalies" name="Login Anomalies" stroke="#f43f5e" fill="#f43f5e" fillOpacity={0.2} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          <Card>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Brain className="h-4 w-4 text-sky-400" />
+                <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                  IOC Severity & ML Engine
+                </h3>
+              </div>
+            </div>
+
+            <div className="mt-3 h-32 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={severityChartData}>
+                  <XAxis dataKey="level" stroke="#94a3b8" fontSize={10} />
+                  <YAxis stroke="#94a3b8" fontSize={10} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#0a0c10",
+                      borderColor: "#1e293b",
+                      fontSize: "11px",
+                    }}
+                  />
+                  <Bar dataKey="count" fill="#38bdf8" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="mt-3 space-y-2 border-t border-slate-800/80 pt-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">URL XGBoost</span>
+                <Badge tone={overview.ml_models.url_classifier.status === "active" ? "emerald" : "amber"}>
+                  {overview.ml_models.url_classifier.metrics?.model_version ??
+                    overview.ml_models.url_classifier.status}
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Login IsolationForest</span>
+                <Badge
+                  tone={
+                    overview.ml_models.login_anomaly_detector.status === "active"
+                      ? "emerald"
+                      : "amber"
+                  }
+                >
+                  {overview.ml_models.login_anomaly_detector.metrics?.model_version ??
+                    overview.ml_models.login_anomaly_detector.status}
+                </Badge>
+              </div>
+            </div>
+          </Card>
+        </div>
+      ) : null}
 
       {/* Real Infrastructure Probes */}
       <div className="grid gap-4 sm:grid-cols-3">
@@ -159,16 +407,7 @@ export function OverviewWorkspace({
         </Card>
       </div>
 
-      {/* Honest Empty State for Posture Metrics (Phase 7) */}
-      <StatusBanner
-        variant="empty"
-        title="Security Posture & Threat Analytics Pending Phases 3–7"
-        description="No synthetic telemetry or mock threat counts are displayed. Live URL, file, email, login anomaly, and posture metrics will populate directly from PostgreSQL once Phases 3–7 are implemented."
-        actionLabel="Inspect Threat Intel Spec"
-        onAction={() => onNavigateModule("threat-intelligence")}
-      />
-
-      {/* Active Security Controls + Module Roadmap Matrix */}
+      {/* Active Security Controls + Module Matrix */}
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
           <div className="flex items-center gap-2">
@@ -178,13 +417,15 @@ export function OverviewWorkspace({
             </h3>
           </div>
           <ul className="mt-4 space-y-2.5">
-            {(architecture?.security_controls ?? [
-              "Strict Pydantic environment & secret validation",
-              "Defensive HTTP security headers",
-              "Request ID correlation & secret-redacted logging",
-              "Argon2id hashing & JWT refresh rotation",
-              "Workspace RBAC & append-only audit ledger",
-            ]).map((control) => (
+            {(
+              architecture?.security_controls ?? [
+                "Strict Pydantic environment & secret validation",
+                "Defensive HTTP security headers",
+                "Request ID correlation & secret-redacted logging",
+                "Argon2id hashing & JWT refresh rotation",
+                "Workspace RBAC & append-only audit ledger",
+              ]
+            ).map((control) => (
               <li key={control} className="flex items-start gap-2.5 text-xs text-slate-300">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                 <span>{control}</span>
@@ -218,9 +459,7 @@ export function OverviewWorkspace({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-slate-100">{mod.name}</span>
-                      <Badge
-                        tone={isActive ? "emerald" : isScaffolded ? "blue" : "neutral"}
-                      >
+                      <Badge tone={isActive ? "emerald" : isScaffolded ? "blue" : "neutral"}>
                         {isActive ? `Active · P${mod.target_phase}` : `Phase ${mod.target_phase}`}
                       </Badge>
                     </div>
@@ -240,12 +479,6 @@ export function OverviewWorkspace({
                 </div>
               );
             })}
-
-            {!architecture && !isLoading ? (
-              <p className="py-3 text-xs text-slate-400">
-                Connect to the FastAPI backend to load live module architecture metadata.
-              </p>
-            ) : null}
           </div>
         </Card>
       </div>

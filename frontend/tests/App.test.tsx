@@ -19,7 +19,7 @@ const SAMPLE_AUTH_RESPONSE = {
     name: "Acme SecOps",
     slug: "acme-secops",
     account_type: "business" as const,
-    posture_score: null,
+    posture_score: 88,
     created_at: "2026-12-05T12:00:00Z",
   },
   active_role: "owner" as const,
@@ -30,7 +30,7 @@ const SAMPLE_AUTH_RESPONSE = {
         name: "Acme SecOps",
         slug: "acme-secops",
         account_type: "business" as const,
-        posture_score: null,
+        posture_score: 88,
         created_at: "2026-12-05T12:00:00Z",
       },
       role: "owner" as const,
@@ -61,7 +61,10 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input);
 
-    if (options?.failSystem && (url.endsWith("/health") || url.endsWith("/ready") || url.endsWith("/system/architecture"))) {
+    if (
+      options?.failSystem &&
+      (url.endsWith("/health") || url.endsWith("/ready") || url.endsWith("/system/architecture"))
+    ) {
       throw new TypeError("Network unreachable");
     }
 
@@ -72,7 +75,7 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
           app: "ShadowTrace",
           version: "0.1.0",
           environment: "test",
-          phase: "Phase 2: Authentication & Database",
+          phase: "Phase 10: Complete Threat Intelligence Platform",
           timestamp: "2026-12-05T12:00:00Z",
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -96,25 +99,89 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
         JSON.stringify({
           platform: "ShadowTrace",
           version: "0.1.0",
-          current_phase: 2,
-          phase_name: "Authentication & Database",
+          current_phase: 10,
+          phase_name: "Full Platform Operational",
           security_controls: ["Argon2id credential hashing & JWT refresh rotation"],
           modules: [
             {
-              id: "auth",
-              name: "Authentication & Workspace RBAC",
-              route_prefix: "/api/auth",
-              target_phase: 2,
+              id: "overview",
+              name: "Overview & Posture Console",
+              route_prefix: "/api/dashboard/overview",
+              target_phase: 7,
               status: "active",
-              summary: "Auth active",
+              summary: "Overview active",
             },
             {
               id: "url-analyzer",
               name: "Intelligent URL Threat Analyzer",
               route_prefix: "/api/analyze/url",
               target_phase: 3,
-              status: "planned",
+              status: "active",
               summary: "URL phishing inspection",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.endsWith("/dashboard/overview")) {
+      return new Response(
+        JSON.stringify({
+          workspace_id: authPayload.active_workspace.id,
+          posture_score: 88,
+          posture_grade: "Strong",
+          posture_factors: ["-12 pts: 1 open high-severity incident"],
+          module_counts: {
+            url_scans: 2,
+            file_scans: 1,
+            email_scans: 1,
+            login_events: 21,
+            anomalous_logins: 8,
+            total_iocs: 4,
+            confirmed_malicious_iocs: 1,
+            open_incidents: 1,
+            unread_notifications: 1,
+          },
+          classification_totals: { benign: 2, suspicious: 1, malicious: 1 },
+          severity_distribution: { low: 0, medium: 1, high: 2, critical: 1 },
+          activity_trend: [
+            { date: "2026-12-05", url: 2, file: 1, email: 1, login_anomalies: 8 },
+          ],
+          recent_incidents: [],
+          recent_iocs: [],
+          ml_models: {
+            url_classifier: {
+              status: "active",
+              feature_count: 20,
+              metrics: { model_version: "url-xgb-v1.0.0" },
+            },
+            login_anomaly_detector: {
+              status: "active",
+              metrics: { model_version: "login-iforest-v1.0.0" },
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/notifications") && !url.includes("/read")) {
+      return new Response(
+        JSON.stringify({
+          unread_count: 1,
+          items: [
+            {
+              id: "99999999-9999-9999-9999-999999999999",
+              workspace_id: authPayload.active_workspace.id,
+              incident_id: "88888888-8888-8888-8888-888888888888",
+              title: "New HIGH Incident: Phishing Infrastructure",
+              message: "Correlated malicious activity on verify-account.tk",
+              severity: "high",
+              category: "incident_correlation",
+              is_read: false,
+              read_at: null,
+              created_at: "2026-12-05T12:00:00Z",
             },
           ],
         }),
@@ -213,7 +280,7 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
       );
     }
 
-    if (url.endsWith("/analyze/url/history?page=1&page_size=8")) {
+    if (url.includes("/analyze/url/history")) {
       return new Response(
         JSON.stringify({
           items: [],
@@ -274,10 +341,10 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
           ],
           redirect_chain: [],
           ml_prediction: {
-            status: "pending_phase_6",
-            probability: null,
-            model_version: null,
-            summary: "Supervised URL ML classifier activates in Phase 6.",
+            status: "active",
+            probability: 0.94,
+            model_version: "url-xgb-v1.0.0",
+            summary: "Model url-xgb-v1.0.0 predicted 94.00% phishing probability.",
           },
           intel_verification: {
             verdict: "unavailable",
@@ -288,6 +355,282 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
           },
           explanation: "Flagged phishing patterns.",
           recommended_action: "Do not open this URL.",
+          created_at: "2026-12-05T12:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/analyze/file/history")) {
+      return new Response(
+        JSON.stringify({
+          items: [],
+          pagination: { page: 1, page_size: 8, total_items: 0, total_pages: 0 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.endsWith("/analyze/file")) {
+      return new Response(
+        JSON.stringify({
+          id: "77777777-7777-7777-7777-777777777771",
+          workspace_id: authPayload.active_workspace.id,
+          original_filename: "invoice.pdf.exe",
+          sanitized_filename: "invoice.pdf.exe",
+          declared_extension: ".exe",
+          detected_mime: "application/vnd.microsoft.portable-executable",
+          magic_type: "PE/COFF Windows Executable (MZ)",
+          file_size_bytes: 58,
+          sha256_hash: "a".repeat(64),
+          md5_hash: "b".repeat(32),
+          risk_score: 88,
+          classification: "malicious",
+          metadata_summary: {
+            shannon_entropy: 4.5,
+            extension_magic_mismatch: false,
+            double_extension_detected: true,
+            has_unicode_bidi_override: false,
+            executable_format: true,
+            script_indicators: ["powershell_encoded"],
+            embedded_urls: [],
+            archive_entry_count: null,
+            archive_suspicious_entries: [],
+            archive_encrypted: false,
+            macro_indicators: [],
+            extra: {},
+          },
+          indicators: [
+            {
+              code: "double_extension_spoof",
+              label: "Double-Extension Filename Masquerading",
+              category: "spoofing",
+              severity: "high",
+              weight: 32,
+              evidence: "declared=.exe",
+              detail: "Filename chains a benign document extension before an executable.",
+            },
+          ],
+          intel_verification: {
+            verdict: "unavailable",
+            confirmed_malicious: false,
+            detections: 0,
+            summary: "Hash intel unconfigured.",
+            providers: [],
+          },
+          explanation: "Spoofed executable detected.",
+          recommended_action: "Quarantine immediately.",
+          created_at: "2026-12-05T12:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/analyze/email/history")) {
+      return new Response(
+        JSON.stringify({
+          items: [],
+          pagination: { page: 1, page_size: 8, total_items: 0, total_pages: 0 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.endsWith("/analyze/email")) {
+      return new Response(
+        JSON.stringify({
+          id: "77777777-7777-7777-7777-777777777772",
+          workspace_id: authPayload.active_workspace.id,
+          source_type: "paste",
+          sender_display_name: "PayPal Security Center",
+          sender_email: "alerts@mail-verify-portal.tk",
+          reply_to_email: "billing-recovery@proton.me",
+          return_path: "bounce@untrusted-relay.xyz",
+          subject: "URGENT: Your PayPal account is suspended",
+          spf_status: "fail",
+          dkim_status: "fail",
+          dmarc_status: "fail",
+          extracted_urls: ["http://paypal.com.verify-account.tk/login/confirm"],
+          url_findings: [
+            {
+              url: "http://paypal.com.verify-account.tk/login/confirm",
+              registered_domain: "verify-account.tk",
+              risk_hint: "malicious",
+              deceptive_anchor_text: "https://www.paypal.com/security/verify",
+              reasons: ["Deceptive link text"],
+            },
+          ],
+          attachment_mentions: ["invoice_statement.pdf.exe"],
+          risk_score: 95,
+          classification: "malicious",
+          indicators: [
+            {
+              code: "deceptive_anchor_links",
+              label: "Deceptive Hyperlink Text vs Destination",
+              category: "links",
+              severity: "critical",
+              weight: 35,
+              evidence: "http://paypal.com.verify-account.tk/login/confirm",
+              detail: "Displays paypal.com while routing elsewhere.",
+            },
+          ],
+          explanation: "High-confidence email spoofing lure.",
+          recommended_action: "Quarantine message and block sender.",
+          created_at: "2026-12-05T12:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/analyze/login-logs/batches")) {
+      return new Response(JSON.stringify({ batches: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    if (url.endsWith("/analyze/login-logs")) {
+      return new Response(
+        JSON.stringify({
+          batch: {
+            import_batch_id: "77777777-7777-7777-7777-777777777773",
+            total_events: 13,
+            anomalous_events: 9,
+            failed_events: 10,
+            unique_users: 5,
+            unique_ips: 5,
+            model_version: "login-iforest-v1.0.0",
+            max_anomaly_score: 0.91,
+            created_at: "2026-12-05T12:00:00Z",
+          },
+          events: [
+            {
+              id: "77777777-7777-7777-7777-777777777774",
+              import_batch_id: "77777777-7777-7777-7777-777777777773",
+              event_timestamp: "2026-12-05T02:14:01Z",
+              username: "alice.morgan@acme.sec",
+              source_ip: "185.220.101.45",
+              country_code: "RU",
+              city: "Moscow",
+              user_agent: "python-requests/2.32",
+              status: "failed",
+              failure_reason: "invalid_password",
+              anomaly_score: 0.91,
+              is_anomalous: true,
+              model_version: "login-iforest-v1.0.0",
+              anomaly_reasons: ["Brute-force burst: 6 attempts from 185.220.101.45 within 15 minutes"],
+              created_at: "2026-12-05T12:00:00Z",
+            },
+          ],
+          explanation: "Detected 9 anomalous login events.",
+          recommended_action: "Reset passwords and block abusive IPs.",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/threats/graph")) {
+      return new Response(
+        JSON.stringify({
+          nodes: [
+            {
+              id: `ws:${authPayload.active_workspace.id}`,
+              label: "Acme SecOps",
+              node_type: "workspace",
+              subtype: "business",
+              severity: "info",
+              risk_score: 88,
+            },
+            {
+              id: "ioc:1",
+              label: "verify-account.tk",
+              node_type: "ioc",
+              subtype: "domain",
+              severity: "critical",
+              risk_score: 92,
+            },
+          ],
+          edges: [
+            {
+              source: `ws:${authPayload.active_workspace.id}`,
+              target: "ioc:1",
+              relation: "workspace_ioc",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/threats?") || url.endsWith("/threats")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+              workspace_id: authPayload.active_workspace.id,
+              ioc_type: "domain",
+              ioc_value: "verify-account.tk",
+              category: "phishing_infrastructure",
+              severity: "critical",
+              confidence: 0.92,
+              source: "static_heuristic",
+              is_confirmed_malicious: false,
+              tags: ["phishing"],
+              notes: null,
+              first_seen_at: "2026-12-05T12:00:00Z",
+              last_seen_at: "2026-12-05T12:00:00Z",
+            },
+          ],
+          pagination: { page: 1, page_size: 12, total_items: 1, total_pages: 1 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/incidents")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: "88888888-8888-8888-8888-888888888888",
+              workspace_id: authPayload.active_workspace.id,
+              title: "Cross-Module Phishing Infrastructure: verify-account.tk",
+              description: "Correlated URL and Email phishing activity.",
+              severity: "high",
+              status: "open",
+              correlation_key: "domain:verify-account.tk",
+              risk_score: 82,
+              linked_ioc_count: 2,
+              recommendations: ["Block verify-account.tk across DNS and email gateway."],
+              created_at: "2026-12-05T12:00:00Z",
+              updated_at: "2026-12-05T12:00:00Z",
+              resolved_at: null,
+            },
+          ],
+          pagination: { page: 1, page_size: 15, total_items: 1, total_pages: 1 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.endsWith("/assistant/chat")) {
+      return new Response(
+        JSON.stringify({
+          reply: "Grounded Workspace Assessment: 1 open high-severity incident on verify-account.tk.",
+          mode: "deterministic_fallback",
+          model: "shadowtrace-rule-engine-v1",
+          grounded_context_type: "workspace",
+          grounded_context_id: authPayload.active_workspace.id,
+          citations: [
+            {
+              record_type: "security_incident",
+              record_id: "88888888-8888-8888-8888-888888888888",
+              label: "Cross-Module Phishing Infrastructure",
+              detail: "Correlated URL and Email phishing activity.",
+            },
+          ],
+          recommended_steps: ["Block domain verify-account.tk"],
           created_at: "2026-12-05T12:00:00Z",
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -334,7 +677,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("ShadowTrace Phase 2 Auth & Workspace Shell", () => {
+describe("ShadowTrace Full Platform Integration UI", () => {
   it("renders sign-in screen when unauthenticated and handles backend outage", async () => {
     mockBackendFetch({ failSystem: true });
     render(<App />);
@@ -344,7 +687,7 @@ describe("ShadowTrace Phase 2 Auth & Workspace Shell", () => {
     expect(screen.getByRole("button", { name: /Retry Connection/i })).toBeInTheDocument();
   });
 
-  it("authenticates user, renders all 9 navigation sections, and supports sign out", async () => {
+  it("authenticates user and exercises all 9 active workspaces cleanly", async () => {
     mockBackendFetch();
     const user = userEvent.setup();
     render(<App />);
@@ -356,7 +699,7 @@ describe("ShadowTrace Phase 2 Auth & Workspace Shell", () => {
 
     expect(await screen.findByText("Platform Foundation & Runtime Telemetry")).toBeInTheDocument();
     expect(screen.getByText("API Ready")).toBeInTheDocument();
-    expect(screen.getByText("Operational")).toBeInTheDocument();
+    expect(screen.getByText("88")).toBeInTheDocument();
 
     for (const label of [
       "Overview",
@@ -372,27 +715,65 @@ describe("ShadowTrace Phase 2 Auth & Workspace Shell", () => {
       expect(screen.getByRole("button", { name: new RegExp(label, "i") })).toBeInTheDocument();
     }
 
-    await user.click(screen.getByRole("button", { name: /File Analyzer/i }));
-    expect(await screen.findByText("POST /api/analyze/file")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Back to Overview/i }));
-    await waitFor(() => {
-      expect(screen.getByText("Platform Foundation & Runtime Telemetry")).toBeInTheDocument();
-    });
+    // Notification Center popover
+    await user.click(screen.getByRole("button", { name: /Notifications/i }));
+    expect(await screen.findByText("New HIGH Incident: Phishing Infrastructure")).toBeInTheDocument();
 
+    // URL Analyzer
     await user.click(screen.getByRole("button", { name: /URL Analyzer/i }));
     const urlInput = await screen.findByLabelText(/URL to analyze/i);
     await user.type(urlInput, "http://paypal.com.verify-account.tk/login");
     await user.click(screen.getByRole("button", { name: /Analyze URL/i }));
     expect(await screen.findByText(/MALICIOUS · 72\/100/i)).toBeInTheDocument();
-    expect(screen.getByText("Potential Brand Impersonation")).toBeInTheDocument();
 
+    // File Analyzer
+    await user.click(screen.getByRole("button", { name: /File Analyzer/i }));
+    await user.click(await screen.findByRole("button", { name: /Test Spoofed MZ/i }));
+    expect(await screen.findByText(/Double-Extension Filename Masquerading/i)).toBeInTheDocument();
+
+    // Email Intelligence
+    await user.click(screen.getByRole("button", { name: /Email Intelligence/i }));
+    await user.click(await screen.findByRole("button", { name: /Phishing Spoof Lure/i }));
+    await user.click(screen.getByRole("button", { name: /Analyze Email/i }));
+    expect(await screen.findByText(/Deceptive Hyperlink Text vs Destination/i)).toBeInTheDocument();
+
+    // Login Monitoring
+    await user.click(screen.getByRole("button", { name: /Login Monitoring/i }));
+    await user.click(await screen.findByRole("button", { name: /Run Sample Attack CSV/i }));
+    expect(
+      await screen.findByText(/Brute-force burst: 6 attempts from 185\.220\.101\.45/i),
+    ).toBeInTheDocument();
+
+    // Threat Intelligence
+    await user.click(screen.getByRole("button", { name: /Threat Intelligence/i }));
+    expect(await screen.findByText("verify-account.tk")).toBeInTheDocument();
+
+    // AI Security Assistant
+    await user.click(screen.getByRole("button", { name: /AI Security Assistant/i }));
+    await user.type(await screen.findByLabelText(/Ask AI Security Assistant/i), "Explain risk");
+    await user.click(screen.getByRole("button", { name: /^Send$/i }));
+    expect(
+      await screen.findByText(/Grounded Workspace Assessment: 1 open high-severity incident/i),
+    ).toBeInTheDocument();
+
+    // Incident Reports
+    await user.click(screen.getByRole("button", { name: /Incident Reports/i }));
+    expect(
+      await screen.findByText("Cross-Module Phishing Infrastructure: verify-account.tk"),
+    ).toBeInTheDocument();
+
+    // Sign out
     await user.click(screen.getByRole("button", { name: /Sign out/i }));
     expect(await screen.findByText("Sign in to ShadowTrace")).toBeInTheDocument();
   });
 
   it("renders Settings RBAC, sessions, and audit logs for owner and restricts audit logs for analyst", async () => {
     mockBackendFetch({ role: "owner" });
-    tokenStorage.setSession("access.jwt.token", "refresh.jwt.token", SAMPLE_AUTH_RESPONSE.active_workspace.id);
+    tokenStorage.setSession(
+      "access.jwt.token",
+      "refresh.jwt.token",
+      SAMPLE_AUTH_RESPONSE.active_workspace.id,
+    );
     const user = userEvent.setup();
     const { unmount } = render(<App />);
 
@@ -404,13 +785,19 @@ describe("ShadowTrace Phase 2 Auth & Workspace Shell", () => {
     expect(await screen.findByText("Chrome on Windows")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Audit Logs/i }));
-    expect(await screen.findByText("auth.login")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("auth.login")).toBeInTheDocument();
+    });
 
     unmount();
     vi.restoreAllMocks();
 
     mockBackendFetch({ role: "analyst" });
-    tokenStorage.setSession("access.jwt.token", "refresh.jwt.token", SAMPLE_AUTH_RESPONSE.active_workspace.id);
+    tokenStorage.setSession(
+      "access.jwt.token",
+      "refresh.jwt.token",
+      SAMPLE_AUTH_RESPONSE.active_workspace.id,
+    );
     render(<App />);
 
     await screen.findByText("Platform Foundation & Runtime Telemetry");

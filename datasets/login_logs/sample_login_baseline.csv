@@ -1,0 +1,9 @@
+timestamp,username,source_ip,country_code,city,user_agent,status,failure_reason
+2026-12-05T09:05:00Z,alice.morgan@acme.sec,203.0.113.14,US,New York,Mozilla/5.0 Chrome/130,success,
+2026-12-05T09:42:10Z,bob.chen@acme.sec,203.0.113.22,US,San Francisco,Mozilla/5.0 Firefox/131,success,
+2026-12-05T10:15:33Z,carol.diaz@acme.sec,198.51.100.18,GB,London,Mozilla/5.0 Safari/17,success,
+2026-12-05T11:30:12Z,alice.morgan@acme.sec,203.0.113.14,US,New York,Mozilla/5.0 Chrome/130,success,
+2026-12-05T13:20:45Z,bob.chen@acme.sec,203.0.113.22,US,San Francisco,Mozilla/5.0 Firefox/131,success,
+2026-12-05T14:55:00Z,carol.diaz@acme.sec,198.51.100.18,GB,London,Mozilla/5.0 Safari/17,success,
+2026-12-05T16:10:19Z,alice.morgan@acme.sec,203.0.113.14,US,New York,Mozilla/5.0 Chrome/130,success,
+2026-12-05T17:05:41Z,bob.chen@acme.sec,203.0.113.22,US,San Francisco,Mozilla/5.0 Firefox/131,success,

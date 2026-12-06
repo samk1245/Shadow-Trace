@@ -1,0 +1,418 @@
+import { Download, FileText, Plus, ShieldAlert } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Badge } from "../../components/ui/Badge";
+import { Card } from "../../components/ui/Card";
+import { StatusBanner } from "../../components/ui/StatusBanner";
+import { ApiClientError, incidentsApi, reportsApi } from "../../lib/api";
+import type { RoleName } from "../../types/auth";
+import type {
+  IncidentStatus,
+  SecurityIncidentDetail,
+  SecurityIncidentItem,
+  SeverityLevel,
+} from "../../types/intelligence";
+
+interface IncidentReportsWorkspaceProps {
+  activeRole: RoleName;
+}
+
+const SEVERITY_TONE: Record<SeverityLevel, "neutral" | "amber" | "red"> = {
+  low: "neutral",
+  medium: "amber",
+  high: "red",
+  critical: "red",
+};
+
+const STATUS_TONE: Record<IncidentStatus, "red" | "amber" | "blue" | "emerald"> = {
+  open: "red",
+  investigating: "amber",
+  mitigated: "emerald",
+  closed: "blue",
+};
+
+export function IncidentReportsWorkspace({ activeRole }: IncidentReportsWorkspaceProps) {
+  const [incidents, setIncidents] = useState<SecurityIncidentItem[]>([]);
+  const [selected, setSelected] = useState<SecurityIncidentDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [statusFilter, setStatusFilter] = useState<IncidentStatus | "">("");
+  const [severityFilter, setSeverityFilter] = useState<SeverityLevel | "">("");
+
+  const [showCreate, setShowCreate] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+  const [newSeverity, setNewSeverity] = useState<SeverityLevel>("high");
+  const [newRisk, setNewRisk] = useState(75);
+  const [busy, setBusy] = useState(false);
+
+  const canWrite = activeRole !== "viewer";
+
+  const loadIncidents = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await incidentsApi.list({
+        page: 1,
+        pageSize: 25,
+        status: statusFilter,
+        severity: severityFilter,
+      });
+      setIncidents(res.items);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to load incidents.");
+    } finally {
+      setLoading(false);
+    }
+  }, [severityFilter, statusFilter]);
+
+  useEffect(() => {
+    void loadIncidents();
+  }, [loadIncidents]);
+
+  async function handleInspect(id: string) {
+    setError(null);
+    try {
+      const detail = await incidentsApi.getDetail(id);
+      setSelected(detail);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to load incident details.");
+    }
+  }
+
+  async function handleUpdateStatus(id: string, status: IncidentStatus) {
+    if (!canWrite) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await incidentsApi.update(id, { status });
+      setSelected(updated);
+      setNotice(`Incident status updated to '${status}' and workspace posture recalculated.`);
+      await loadIncidents();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update status.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateIncident(event: FormEvent) {
+    event.preventDefault();
+    if (!canWrite || newTitle.trim().length < 4 || newDesc.trim().length < 8) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await incidentsApi.create({
+        title: newTitle.trim(),
+        description: newDesc.trim(),
+        severity: newSeverity,
+        risk_score: newRisk,
+        recommendations: [
+          "Isolate impacted hosts or accounts and revoke active sessions.",
+          "Block correlated IOCs across DNS, email gateway, and firewall controls.",
+        ],
+      });
+      setNewTitle("");
+      setNewDesc("");
+      setShowCreate(false);
+      setSelected(created);
+      setNotice("Security incident created and tracked.");
+      await loadIncidents();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to create incident.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDownloadPdf(incidentId: string) {
+    setError(null);
+    try {
+      const blob = await reportsApi.downloadPdf(incidentId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `shadowtrace-incident-${incidentId.slice(0, 8)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNotice("Sanitized ReportLab PDF brief generated and downloaded.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "PDF generation failed.");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card elevated>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="emerald">Phase 8 Active</Badge>
+              <Badge tone="blue">ReportLab Sanitized PDF Export</Badge>
+            </div>
+            <h2 className="mt-2 font-[var(--font-display)] text-2xl font-semibold tracking-tight text-slate-50">
+              Incident Reports & PDF Export
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Triage correlated or manual security incidents, link IOC lineage, update containment
+              status, and export audit-logged PDF briefs.
+            </p>
+          </div>
+
+          {canWrite ? (
+            <button
+              type="button"
+              onClick={() => setShowCreate((p) => !p)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Incident</span>
+            </button>
+          ) : null}
+        </div>
+
+        {showCreate && canWrite ? (
+          <form
+            onSubmit={(e) => void handleCreateIncident(e)}
+            className="mt-5 grid gap-3 rounded-2xl border border-slate-800 bg-[#06070a] p-4 sm:grid-cols-2"
+          >
+            <input
+              type="text"
+              required
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="Incident title (min 4 chars)"
+              className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-2 text-xs text-slate-100"
+            />
+            <div className="flex gap-2">
+              <select
+                aria-label="New incident severity"
+                value={newSeverity}
+                onChange={(e) => setNewSeverity(e.target.value as SeverityLevel)}
+                className="flex-1 rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-2 text-xs text-slate-100"
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={newRisk}
+                onChange={(e) => setNewRisk(Number(e.target.value))}
+                className="w-24 rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-2 text-xs text-slate-100"
+              />
+            </div>
+            <textarea
+              rows={3}
+              required
+              value={newDesc}
+              onChange={(e) => setNewDesc(e.target.value)}
+              placeholder="Detailed incident findings and scope (min 8 chars)..."
+              className="rounded-xl border border-slate-800 bg-[#0d1017] p-3 text-xs text-slate-100 sm:col-span-2"
+            />
+            <div className="flex justify-end sm:col-span-2">
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950"
+              >
+                Create Incident
+              </button>
+            </div>
+          </form>
+        ) : null}
+      </Card>
+
+      {notice ? <StatusBanner variant="success" title="Incident Operations" description={notice} /> : null}
+      {error ? <StatusBanner variant="error" title="Incident Report Notice" description={error} /> : null}
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        <Card className="lg:col-span-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+              Security Incidents ({incidents.length})
+            </h3>
+            <div className="flex gap-2 text-xs">
+              <select
+                aria-label="Filter incidents by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as IncidentStatus | "")}
+                className="rounded-xl border border-slate-800 bg-[#06070a] px-2.5 py-1.5 text-slate-200"
+              >
+                <option value="">All Statuses</option>
+                <option value="open">Open</option>
+                <option value="investigating">Investigating</option>
+                <option value="mitigated">Mitigated</option>
+                <option value="closed">Closed</option>
+              </select>
+              <select
+                aria-label="Filter incidents by severity"
+                value={severityFilter}
+                onChange={(e) => setSeverityFilter(e.target.value as SeverityLevel | "")}
+                className="rounded-xl border border-slate-800 bg-[#06070a] px-2.5 py-1.5 text-slate-200"
+              >
+                <option value="">All Severities</option>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-2.5">
+            {loading ? (
+              <p className="text-xs text-slate-400">Loading incidents...</p>
+            ) : incidents.length === 0 ? (
+              <div className="rounded-xl border border-slate-800/80 bg-[#06070a] p-4 text-xs text-slate-400">
+                No security incidents recorded yet. High-risk URL, file, email, or login detections
+                automatically correlate into incidents here.
+              </div>
+            ) : (
+              incidents.map((inc) => (
+                <div
+                  key={inc.id}
+                  className="flex flex-col gap-3 rounded-xl border border-slate-800/80 bg-[#06070a] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={SEVERITY_TONE[inc.severity]}>{inc.severity}</Badge>
+                      <Badge tone={STATUS_TONE[inc.status]}>{inc.status}</Badge>
+                      <span className="font-mono text-[11px] text-slate-400">
+                        Risk {inc.risk_score}/100 · {inc.linked_ioc_count} IOC(s)
+                      </span>
+                    </div>
+                    <p className="truncate text-xs font-semibold text-slate-100">{inc.title}</p>
+                    <p className="line-clamp-1 text-[11px] text-slate-400">{inc.description}</p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleInspect(inc.id)}
+                      className="rounded-lg border border-slate-800 bg-[#0d1017] px-2.5 py-1.5 text-[11px] font-medium text-sky-300 hover:border-sky-500/40"
+                    >
+                      Details
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadPdf(inc.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>PDF</span>
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <div className="flex items-center gap-2">
+            <FileText className="h-4 w-4 text-sky-400" />
+            <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+              Investigation Brief
+            </h3>
+          </div>
+
+          {!selected ? (
+            <div className="mt-4 rounded-xl border border-slate-800/80 bg-[#06070a] p-4 text-xs text-slate-400">
+              Select an incident to inspect linked IOCs, evidence, triage controls, and PDF export.
+            </div>
+          ) : (
+            <div className="mt-4 space-y-4 text-xs">
+              <div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone={SEVERITY_TONE[selected.severity]}>{selected.severity}</Badge>
+                  <Badge tone={STATUS_TONE[selected.status]}>{selected.status}</Badge>
+                  <span className="font-mono text-slate-400">Score {selected.risk_score}/100</span>
+                </div>
+                <p className="mt-2 text-sm font-semibold text-slate-100">{selected.title}</p>
+                <p className="mt-1 leading-relaxed text-slate-300">{selected.description}</p>
+              </div>
+
+              {canWrite ? (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Update Triage Status
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(["open", "investigating", "mitigated", "closed"] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        disabled={busy || selected.status === st}
+                        onClick={() => void handleUpdateStatus(selected.id, st)}
+                        className="rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 text-[11px] capitalize text-slate-300 hover:border-emerald-500/40 disabled:opacity-40"
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Linked Threat Indicators ({selected.linked_iocs.length})
+                </p>
+                {selected.linked_iocs.length === 0 ? (
+                  <p className="mt-1 text-slate-400">No linked IOCs attached.</p>
+                ) : (
+                  <ul className="mt-1.5 space-y-1.5">
+                    {selected.linked_iocs.map((ioc) => (
+                      <li
+                        key={ioc.indicator_id}
+                        className="rounded-lg border border-slate-800 bg-[#06070a] p-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-mono text-[11px] text-sky-300">
+                            [{ioc.ioc_type.toUpperCase()}] {ioc.ioc_value}
+                          </span>
+                          <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        </div>
+                        <p className="mt-0.5 text-[10px] text-slate-400">{ioc.link_reason}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                  Remediation Checklist
+                </p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] text-slate-300">
+                  {selected.recommendations.map((rec) => (
+                    <li key={rec}>{rec}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleDownloadPdf(selected.id)}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <Download className="h-4 w-4" />
+                <span>Download ReportLab PDF Brief</span>
+              </button>
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}

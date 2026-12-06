@@ -1,0 +1,17 @@
+From: "PayPal Security Center" <alerts@mail-verify-portal.tk>
+Reply-To: billing-recovery@proton.me
+Return-Path: <bounce@untrusted-relay.xyz>
+Subject: URGENT: Your PayPal account is suspended - verify within 24 hours
+Date: Sat, 05 Dec 2026 11:20:00 +0000
+MIME-Version: 1.0
+Authentication-Results: mx.shadowtrace.example; spf=fail smtp.mailfrom=untrusted-relay.xyz; dkim=fail; dmarc=fail
+Content-Type: text/html; charset="utf-8"
+
+<html>
+  <body>
+    <p>Dear Customer,</p>
+    <p>Unauthorized access was detected. Your account has been <strong>suspended</strong>. Immediate action required within 24 hours.</p>
+    <p>Verify your identity now: <a href="http://paypal.com.verify-account.tk/login/confirm">https://www.paypal.com/security/verify</a></p>
+    <p>Or review the attached statement: invoice_statement.pdf.exe</p>
+  </body>
+</html>

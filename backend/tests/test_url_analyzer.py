@@ -202,7 +202,9 @@ def test_analyze_url_endpoint_persists_enforces_rbac_and_workspace_isolation(
     benign_body = benign_resp.json()
     assert benign_body["classification"] == "benign"
     assert benign_body["risk_score"] < 30
-    assert benign_body["ml_prediction"]["status"] == "pending_phase_6"
+    assert benign_body["ml_prediction"]["status"] == "active"
+    assert benign_body["ml_prediction"]["probability"] < 0.5
+    assert benign_body["ml_prediction"]["model_version"] == "url-xgb-v1.0.0"
 
     phish_resp = client.post(
         "/api/analyze/url",

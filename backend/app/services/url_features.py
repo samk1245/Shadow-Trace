@@ -348,3 +348,53 @@ def normalize_and_parse_url(raw_url: str) -> ParsedUrlContext:
         scheme_was_missing=scheme_was_missing,
         features=features,
     )
+
+
+URL_ML_FEATURE_NAMES: tuple[str, ...] = (
+    "url_length",
+    "host_length",
+    "path_length",
+    "query_length",
+    "subdomain_count",
+    "hyphen_count",
+    "digit_count",
+    "special_char_count",
+    "domain_entropy",
+    "path_entropy",
+    "has_https",
+    "has_ip_literal",
+    "has_punycode",
+    "has_userinfo",
+    "has_non_standard_port",
+    "is_shortener",
+    "has_suspicious_tld",
+    "has_executable_extension",
+    "phishing_keyword_count",
+    "brand_impersonation_count",
+)
+
+
+def extract_url_ml_feature_vector(features: UrlLexicalFeatures) -> list[float]:
+    """Convert UrlLexicalFeatures into the ordered numeric vector expected by the XGBoost model."""
+    return [
+        float(features.url_length),
+        float(features.host_length),
+        float(features.path_length),
+        float(features.query_length),
+        float(features.subdomain_count),
+        float(features.hyphen_count),
+        float(features.digit_count),
+        float(features.special_char_count),
+        float(features.domain_entropy),
+        float(features.path_entropy),
+        float(int(features.has_https)),
+        float(int(features.has_ip_literal)),
+        float(int(features.has_punycode)),
+        float(int(features.has_userinfo)),
+        float(int(features.has_non_standard_port)),
+        float(int(features.is_shortener)),
+        float(int(features.has_suspicious_tld)),
+        float(int(features.has_executable_extension)),
+        float(len(features.phishing_keyword_hits)),
+        float(len(features.brand_impersonation_hits)),
+    ]

@@ -1,10 +1,15 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "./components/layout/AppShell";
+import { AiAssistantWorkspace } from "./features/ai-assistant/AiAssistantWorkspace";
 import { AuthScreen } from "./features/auth/AuthScreen";
-import { ModuleBlueprintView } from "./features/modules/ModuleBlueprintView";
+import { EmailIntelligenceWorkspace } from "./features/email-intelligence/EmailIntelligenceWorkspace";
+import { FileAnalyzerWorkspace } from "./features/file-analyzer/FileAnalyzerWorkspace";
+import { IncidentReportsWorkspace } from "./features/incident-reports/IncidentReportsWorkspace";
+import { LoginMonitoringWorkspace } from "./features/login-monitoring/LoginMonitoringWorkspace";
 import { OverviewWorkspace } from "./features/overview/OverviewWorkspace";
 import { SettingsWorkspace } from "./features/settings/SettingsWorkspace";
+import { ThreatIntelligenceWorkspace } from "./features/threat-intelligence/ThreatIntelligenceWorkspace";
 import { UrlAnalyzerWorkspace } from "./features/url-analyzer/UrlAnalyzerWorkspace";
 import {
   ApiClientError,
@@ -211,7 +216,19 @@ export function App() {
             />
           ) : activeSection === "url-analyzer" ? (
             <UrlAnalyzerWorkspace activeRole={sessionState.active_role} />
-          ) : activeSection === "settings" ? (
+          ) : activeSection === "file-analyzer" ? (
+            <FileAnalyzerWorkspace activeRole={sessionState.active_role} />
+          ) : activeSection === "email-intelligence" ? (
+            <EmailIntelligenceWorkspace activeRole={sessionState.active_role} />
+          ) : activeSection === "login-monitoring" ? (
+            <LoginMonitoringWorkspace activeRole={sessionState.active_role} />
+          ) : activeSection === "threat-intelligence" ? (
+            <ThreatIntelligenceWorkspace activeRole={sessionState.active_role} />
+          ) : activeSection === "ai-assistant" ? (
+            <AiAssistantWorkspace />
+          ) : activeSection === "incident-reports" ? (
+            <IncidentReportsWorkspace activeRole={sessionState.active_role} />
+          ) : (
             <SettingsWorkspace
               activeRole={sessionState.active_role}
               currentUserId={sessionState.user.id}
@@ -224,11 +241,6 @@ export function App() {
                 setSessionState(null);
                 setSessionNotice("All sessions have been signed out.");
               }}
-            />
-          ) : (
-            <ModuleBlueprintView
-              section={currentSection}
-              onReturnOverview={() => setActiveSection("overview")}
             />
           )}
         </motion.div>

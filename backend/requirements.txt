@@ -13,6 +13,7 @@ python-multipart>=0.0.20
 email-validator>=2.2.0
 dnspython>=2.7.0
 httpx>=0.28.0
+limits>=3.0.0
 slowapi>=0.1.9
 structlog>=24.4.0
 orjson>=3.10.0

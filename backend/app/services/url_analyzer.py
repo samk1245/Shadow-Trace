@@ -23,6 +23,8 @@ from app.schemas.url_analysis import (
 )
 from app.services.audit import record_audit_event
 from app.services.auth_service import ensure_utc
+from app.services.correlation import correlate_workspace_threats
+from app.services.ml_inference import UrlMlPrediction, predict_url_phishing
 from app.services.network_safety import SsrfBlockedError, resolve_and_validate_target
 from app.services.rdap import RdapLookupResult, lookup_domain_age_rdap
 from app.services.threat_intel import verify_url_threat_intel
@@ -120,6 +122,7 @@ def _evaluate_indicators_and_score(
     ssrf_reason: str | None,
     rdap: RdapLookupResult,
     intel: IntelVerification,
+    ml_pred: UrlMlPrediction | None = None,
 ) -> tuple[int, str, list[UrlIndicator]]:
     f = ctx.features
     indicators: list[UrlIndicator] = []
@@ -360,6 +363,33 @@ def _evaluate_indicators_and_score(
             )
         )
 
+    if ml_pred and ml_pred.available and ml_pred.probability is not None:
+        if ml_pred.probability >= 0.75:
+            indicators.append(
+                UrlIndicator(
+                    code="ml_high_phishing_probability",
+                    label="ML Phishing Classifier High Confidence",
+                    category="lexical",
+                    severity="high",
+                    weight=22,
+                    evidence=f"{ml_pred.probability:.1%} ({ml_pred.model_version})",
+                    detail="Trained XGBoost URL model flagged strong similarity to phishing lexical patterns"
+                    + (f": {', '.join(ml_pred.drivers[:3])}." if ml_pred.drivers else "."),
+                )
+            )
+        elif ml_pred.probability >= 0.45:
+            indicators.append(
+                UrlIndicator(
+                    code="ml_moderate_phishing_probability",
+                    label="ML Phishing Classifier Moderate Signal",
+                    category="lexical",
+                    severity="medium",
+                    weight=10,
+                    evidence=f"{ml_pred.probability:.1%} ({ml_pred.model_version})",
+                    detail="Trained XGBoost URL model detected moderate structural similarity to suspicious URLs.",
+                )
+            )
+
     raw_score = sum(ind.weight for ind in indicators)
     if intel.confirmed_malicious:
         raw_score = max(raw_score, 85)
@@ -513,9 +543,9 @@ def url_record_to_response(
             probability=record.ml_probability,
             model_version=record.ml_model_version,
             summary=(
-                "Supervised URL ML classifier activates in Phase 6; Phase 3 uses transparent lexical, SSRF/redirect, and RDAP scoring."
+                "Supervised URL ML classifier unavailable; using lexical, SSRF/redirect, and RDAP scoring."
                 if record.ml_probability is None
-                else f"Model {record.ml_model_version} predicted {record.ml_probability:.2%} phishing probability."
+                else f"Model {record.ml_model_version} predicted {record.ml_probability:.2%} phishing probability (separate from verified threat intel)."
             ),
         ),
         intel_verification=intel_obj,
@@ -579,6 +609,8 @@ async def analyze_and_persist_url(
             network_status = "blocked_ssrf"
             ssrf_reason = exc.reason
 
+    ml_pred = predict_url_phishing(ctx.features)
+
     risk_score, classification, indicators = _evaluate_indicators_and_score(
         ctx,
         hops=hops,
@@ -586,6 +618,7 @@ async def analyze_and_persist_url(
         ssrf_reason=ssrf_reason,
         rdap=rdap_result,
         intel=intel_result,
+        ml_pred=ml_pred,
     )
     explanation, recommended_action = _build_narrative(
         ctx,
@@ -603,8 +636,8 @@ async def analyze_and_persist_url(
         registered_domain=ctx.registered_domain,
         risk_score=risk_score,
         classification=classification,
-        ml_probability=None,
-        ml_model_version=None,
+        ml_probability=ml_pred.probability,
+        ml_model_version=ml_pred.model_version,
         intel_verdict=intel_result.verdict,
         indicators=[ind.model_dump(mode="json") for ind in indicators],
         redirect_chain=[hop.model_dump(mode="json") for hop in hops],
@@ -626,6 +659,8 @@ async def analyze_and_persist_url(
         risk_score=risk_score,
         intel=intel_result,
     )
+    await db.flush()
+    await correlate_workspace_threats(db, workspace_id=workspace_id, actor_user_id=user_id)
     await record_audit_event(
         db,
         action="analysis.url",

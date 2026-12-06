@@ -49,6 +49,11 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-with-a-64-byte-cryptographic-random-secret-before-production}
       CORS_ORIGINS: '["http://localhost:5173","http://localhost:3000"]'
+      SHADOWTRACE_ML_DIR: /app/ml_artifacts
+      VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
+      URLHAUS_AUTH_KEY: ${URLHAUS_AUTH_KEY:-}
+      LLM_API_BASE_URL: ${LLM_API_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
     ports:
       - "8000:8000"
     command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
@@ -64,6 +69,8 @@ services:
       dockerfile: Dockerfile
     container_name: shadowtrace-frontend
     restart: unless-stopped
+    environment:
+      VITE_PROXY_TARGET: http://backend:8000
     depends_on:
       backend:
         condition: service_healthy
