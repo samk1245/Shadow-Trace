@@ -1,6 +1,8 @@
 import {
   AlertTriangle,
+  Bot,
   ExternalLink,
+  Globe,
   Mail,
   MailWarning,
   ShieldCheck,
@@ -18,6 +20,8 @@ import type { ThreatClassification } from "../../types/urlAnalysis";
 
 interface EmailIntelligenceWorkspaceProps {
   activeRole: RoleName;
+  onAskAi?: (analysisId: string) => void;
+  onInspectUrl?: (url: string) => void;
 }
 
 const CLASSIFICATION_TONE: Record<ThreatClassification, "emerald" | "amber" | "red"> = {
@@ -69,7 +73,11 @@ Content-Type: text/plain; charset="utf-8"
 Hello developer,
 A new SSH public key was added to your GitHub account. You can review your authorized keys at https://github.com/settings/keys.`;
 
-export function EmailIntelligenceWorkspace({ activeRole }: EmailIntelligenceWorkspaceProps) {
+export function EmailIntelligenceWorkspace({
+  activeRole,
+  onAskAi,
+  onInspectUrl,
+}: EmailIntelligenceWorkspaceProps) {
   const emlInputRef = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<"paste" | "eml">("paste");
   const [rawEmail, setRawEmail] = useState("");
@@ -296,6 +304,16 @@ export function EmailIntelligenceWorkspace({ activeRole }: EmailIntelligenceWork
                   <Badge tone={authTone(analysis.spf_status)}>SPF: {analysis.spf_status}</Badge>
                   <Badge tone={authTone(analysis.dkim_status)}>DKIM: {analysis.dkim_status}</Badge>
                   <Badge tone={authTone(analysis.dmarc_status)}>DMARC: {analysis.dmarc_status}</Badge>
+                  {onAskAi ? (
+                    <button
+                      type="button"
+                      onClick={() => onAskAi(analysis.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                    >
+                      <Bot className="h-3 w-3" />
+                      <span>Ask AI</span>
+                    </button>
+                  ) : null}
                 </div>
                 <h3 className="truncate font-[var(--font-display)] text-lg font-semibold text-slate-100">
                   {analysis.subject ?? "(No Subject Header)"}
@@ -422,7 +440,19 @@ export function EmailIntelligenceWorkspace({ activeRole }: EmailIntelligenceWork
                             <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                             <span className="truncate">{link.url}</span>
                           </span>
-                          <Badge tone={CLASSIFICATION_TONE[link.risk_hint]}>{link.risk_hint}</Badge>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <Badge tone={CLASSIFICATION_TONE[link.risk_hint]}>{link.risk_hint}</Badge>
+                            {onInspectUrl ? (
+                              <button
+                                type="button"
+                                onClick={() => onInspectUrl(link.url)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0d1017] px-2 py-0.5 text-[10px] font-medium text-emerald-300 hover:border-emerald-500/40"
+                              >
+                                <Globe className="h-3 w-3" />
+                                <span>Pivot to URL Lab</span>
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
                         {link.deceptive_anchor_text ? (
                           <p className="mt-1 text-[11px] text-rose-300">

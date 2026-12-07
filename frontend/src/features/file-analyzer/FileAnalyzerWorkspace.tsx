@@ -1,10 +1,12 @@
 import {
   AlertTriangle,
+  Bot,
   Check,
   Copy,
   FileCheck2,
   FileSearch,
   Lock,
+  Search,
   ShieldCheck,
   Upload,
 } from "lucide-react";
@@ -20,6 +22,8 @@ import type { ThreatClassification } from "../../types/urlAnalysis";
 
 interface FileAnalyzerWorkspaceProps {
   activeRole: RoleName;
+  onAskAi?: (analysisId: string) => void;
+  onLookupHash?: (sha256: string) => void;
 }
 
 const CLASSIFICATION_TONE: Record<ThreatClassification, "emerald" | "amber" | "red"> = {
@@ -45,7 +49,11 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function FileAnalyzerWorkspace({ activeRole }: FileAnalyzerWorkspaceProps) {
+export function FileAnalyzerWorkspace({
+  activeRole,
+  onAskAi,
+  onLookupHash,
+}: FileAnalyzerWorkspaceProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -275,6 +283,26 @@ export function FileAnalyzerWorkspace({ activeRole }: FileAnalyzerWorkspaceProps
                   ) : null}
                   {analysis.metadata_summary.executable_format ? (
                     <Badge tone="amber">Executable Format</Badge>
+                  ) : null}
+                  {onAskAi ? (
+                    <button
+                      type="button"
+                      onClick={() => onAskAi(analysis.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                    >
+                      <Bot className="h-3 w-3" />
+                      <span>Ask AI</span>
+                    </button>
+                  ) : null}
+                  {onLookupHash ? (
+                    <button
+                      type="button"
+                      onClick={() => onLookupHash(analysis.sha256_hash)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#06070a] px-2.5 py-0.5 text-[11px] font-medium text-slate-200 hover:border-emerald-500/40"
+                    >
+                      <Search className="h-3 w-3" />
+                      <span>Lookup SHA-256</span>
+                    </button>
                   ) : null}
                 </div>
 

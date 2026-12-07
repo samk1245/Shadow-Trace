@@ -133,6 +133,69 @@ async def _gather_grounded_context(
             )
             return GroundedContextBundle("incident", str(inc.id), summary, citations, recommended_steps)
 
+    if payload.context_type == "login" and payload.context_id is not None:
+        batch_events = (
+            await db.scalars(
+                select(LoginEvent)
+                .where(
+                    LoginEvent.workspace_id == ws_id,
+                    LoginEvent.import_batch_id == payload.context_id,
+                )
+                .order_by(LoginEvent.anomaly_score.desc())
+            )
+        ).all()
+        if batch_events:
+            anom = [ev for ev in batch_events if ev.is_anomalous]
+            failed = sum(1 for ev in batch_events if ev.status == "failed")
+            unique_users = sorted({ev.username for ev in batch_events})
+            anom_ips = sorted({ev.source_ip for ev in anom})
+            max_score = max(float(ev.anomaly_score) for ev in batch_events)
+
+            citations.append(
+                AssistantCitation(
+                    record_type="login_batch",
+                    record_id=str(payload.context_id),
+                    label=(
+                        f"Login Batch {str(payload.context_id)[:8]} "
+                        f"({len(anom)}/{len(batch_events)} anomalous)"
+                    ),
+                    detail=(
+                        f"Users: {', '.join(unique_users[:4])} | "
+                        f"Flagged IPs: {', '.join(anom_ips[:4]) or 'none'} | Peak={max_score:.2f}"
+                    ),
+                )
+            )
+            for ev in anom[:3]:
+                citations.append(
+                    AssistantCitation(
+                        record_type="login_event",
+                        record_id=str(ev.id),
+                        label=f"{ev.username} @ {ev.source_ip} ({ev.anomaly_score:.2f})",
+                        detail="; ".join(ev.anomaly_reasons or ["Flagged by IsolationForest"]),
+                    )
+                )
+
+            if anom:
+                recommended_steps.extend(
+                    [
+                        f"Block or rate-limit flagged source IP(s): {', '.join(anom_ips[:5])}.",
+                        f"Revoke active refresh sessions and enforce MFA for impacted users: {', '.join(unique_users[:4])}.",
+                    ]
+                )
+            else:
+                recommended_steps.append(
+                    "No anomalous authentication clusters detected in this batch; continue monitoring baseline login cadence."
+                )
+
+            summary = (
+                f"Selected Login Batch [{payload.context_id}]: {len(batch_events)} total events, "
+                f"{len(anom)} anomalous, {failed} failed | Users={len(unique_users)} | "
+                f"Peak Anomaly Score={max_score:.2f} | Flagged IPs={', '.join(anom_ips[:5]) or 'none'}."
+            )
+            return GroundedContextBundle(
+                "login", str(payload.context_id), summary, citations, recommended_steps
+            )
+
     # Workspace-wide grounding fallback
     open_incidents = (
         await db.scalars(

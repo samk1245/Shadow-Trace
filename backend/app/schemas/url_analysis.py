@@ -123,3 +123,26 @@ class UrlAnalysisListItem(BaseModel):
 class UrlAnalysisListResponse(BaseModel):
     items: list[UrlAnalysisListItem]
     pagination: PaginationMeta
+
+
+class UrlBatchAnalyzeRequest(BaseModel):
+    urls: list[str] = Field(min_length=1, max_length=20)
+    inspect_network: bool = Field(
+        default=False,
+        description="When true, runs SSRF-guarded redirect probes, RDAP age, and external intel per URL.",
+    )
+
+
+class UrlBatchItemError(BaseModel):
+    submitted_url: str
+    error: str
+
+
+class UrlBatchAnalyzeResponse(BaseModel):
+    total_submitted: int
+    analyzed_count: int
+    benign_count: int
+    suspicious_count: int
+    malicious_count: int
+    results: list[UrlAnalysisResponse]
+    errors: list[UrlBatchItemError] = Field(default_factory=list)

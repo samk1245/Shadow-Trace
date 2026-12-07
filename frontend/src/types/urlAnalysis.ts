@@ -110,3 +110,18 @@ export interface UrlAnalysisListResponse {
   items: UrlAnalysisListItem[];
   pagination: PaginationMeta;
 }
+
+export interface UrlBatchItemError {
+  submitted_url: string;
+  error: string;
+}
+
+export interface UrlBatchAnalyzeResponse {
+  total_submitted: number;
+  analyzed_count: number;
+  benign_count: number;
+  suspicious_count: number;
+  malicious_count: number;
+  results: UrlAnalysisResponse[];
+  errors: UrlBatchItemError[];
+}

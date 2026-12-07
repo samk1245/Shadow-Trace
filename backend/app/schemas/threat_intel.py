@@ -131,3 +131,47 @@ class DashboardOverviewResponse(BaseModel):
     recent_incidents: list[DashboardIncidentPreview]
     recent_iocs: list[ThreatIndicatorItem]
     ml_models: dict[str, Any]
+
+
+class ThreatLookupMatch(BaseModel):
+    module: Literal["ioc", "incident", "url", "file", "email", "login"]
+    record_id: str
+    title: str
+    subtitle: str
+    severity_or_verdict: str
+    timestamp: datetime
+
+
+class ThreatLookupResponse(BaseModel):
+    query: str
+    total_matches: int
+    matches_by_module: dict[str, int]
+    matches: list[ThreatLookupMatch]
+
+
+class ThreatBulkImportItem(BaseModel):
+    ioc_value: str = Field(min_length=2, max_length=2048)
+    ioc_type: Literal["auto", "url", "domain", "ip", "sha256", "email"] = "auto"
+    category: str | None = Field(default=None, max_length=64)
+    severity: Literal["low", "medium", "high", "critical"] | None = None
+    tags: list[str] | None = Field(default=None, max_length=12)
+    notes: str | None = Field(default=None, max_length=1000)
+    is_confirmed_malicious: bool | None = None
+
+
+class ThreatBulkImportRequest(BaseModel):
+    raw_lines: str | None = Field(default=None, max_length=65536)
+    items: list[ThreatBulkImportItem] = Field(default_factory=list, max_length=200)
+    default_category: str = Field(default="imported_intel", min_length=2, max_length=64)
+    default_severity: Literal["low", "medium", "high", "critical"] = "high"
+    default_confidence: float = Field(default=0.82, ge=0.0, le=1.0)
+    is_confirmed_malicious: bool = False
+    tags: list[str] = Field(default_factory=lambda: ["imported"], max_length=12)
+    run_correlation: bool = True
+
+
+class ThreatBulkImportResponse(BaseModel):
+    imported_count: int
+    skipped_count: int
+    skipped_values: list[str] = Field(default_factory=list)
+    indicators: list[ThreatIndicatorItem]

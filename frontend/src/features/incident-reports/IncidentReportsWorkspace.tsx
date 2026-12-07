@@ -1,19 +1,21 @@
-import { Download, FileText, Plus, ShieldAlert } from "lucide-react";
+import { Bot, Download, FileText, Link2, Plus, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
 import { StatusBanner } from "../../components/ui/StatusBanner";
-import { ApiClientError, incidentsApi, reportsApi } from "../../lib/api";
+import { ApiClientError, incidentsApi, reportsApi, threatsApi } from "../../lib/api";
 import type { RoleName } from "../../types/auth";
 import type {
   IncidentStatus,
   SecurityIncidentDetail,
   SecurityIncidentItem,
   SeverityLevel,
+  ThreatIndicatorItem,
 } from "../../types/intelligence";
 
 interface IncidentReportsWorkspaceProps {
   activeRole: RoleName;
+  onAskAi?: (incidentId: string) => void;
 }
 
 const SEVERITY_TONE: Record<SeverityLevel, "neutral" | "amber" | "red"> = {
@@ -30,9 +32,13 @@ const STATUS_TONE: Record<IncidentStatus, "red" | "amber" | "blue" | "emerald"> 
   closed: "blue",
 };
 
-export function IncidentReportsWorkspace({ activeRole }: IncidentReportsWorkspaceProps) {
+export function IncidentReportsWorkspace({ activeRole, onAskAi }: IncidentReportsWorkspaceProps) {
   const [incidents, setIncidents] = useState<SecurityIncidentItem[]>([]);
   const [selected, setSelected] = useState<SecurityIncidentDetail | null>(null);
+  const [workspaceIocs, setWorkspaceIocs] = useState<ThreatIndicatorItem[]>([]);
+  const [linkIocId, setLinkIocId] = useState("");
+  const [linkReason, setLinkReason] = useState("");
+  const [newRec, setNewRec] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -53,13 +59,17 @@ export function IncidentReportsWorkspace({ activeRole }: IncidentReportsWorkspac
     setLoading(true);
     setError(null);
     try {
-      const res = await incidentsApi.list({
-        page: 1,
-        pageSize: 25,
-        status: statusFilter,
-        severity: severityFilter,
-      });
-      setIncidents(res.items);
+      const [res, iocList] = await Promise.all([
+        incidentsApi.list({
+          page: 1,
+          pageSize: 25,
+          status: statusFilter,
+          severity: severityFilter,
+        }),
+        threatsApi.list({ page: 1, pageSize: 50 }).catch(() => null),
+      ]);
+      setIncidents(res?.items ?? []);
+      setWorkspaceIocs(iocList?.items ?? []);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load incidents.");
     } finally {
@@ -148,6 +158,85 @@ export function IncidentReportsWorkspace({ activeRole }: IncidentReportsWorkspac
     }
   }
 
+  async function handleDownloadWorkspacePdf() {
+    setError(null);
+    try {
+      const blob = await reportsApi.downloadWorkspacePdf();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "shadowtrace-workspace-posture.pdf";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNotice("Executive Workspace Security Posture PDF generated and downloaded.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Workspace PDF generation failed.");
+    }
+  }
+
+  async function handleLinkIoc() {
+    if (!canWrite || !selected || !linkIocId) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await incidentsApi.linkIocs(
+        selected.id,
+        [linkIocId],
+        linkReason.trim() || "Linked during analyst investigation",
+      );
+      setSelected(updated);
+      setLinkIocId("");
+      setLinkReason("");
+      setNotice("Threat indicator linked to incident.");
+      await loadIncidents();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to link IOC.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUnlinkIoc(indicatorId: string) {
+    if (!canWrite || !selected) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await incidentsApi.unlinkIoc(selected.id, indicatorId);
+      setSelected(updated);
+      setNotice("Threat indicator unlinked from incident.");
+      await loadIncidents();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to unlink IOC.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddRecommendation() {
+    if (!canWrite || !selected || !newRec.trim()) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = [...selected.recommendations, newRec.trim()];
+      const updated = await incidentsApi.update(selected.id, { recommendations: next });
+      setSelected(updated);
+      setNewRec("");
+      setNotice("Remediation checklist updated.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update recommendations.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <Card elevated>
@@ -166,16 +255,26 @@ export function IncidentReportsWorkspace({ activeRole }: IncidentReportsWorkspac
             </p>
           </div>
 
-          {canWrite ? (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowCreate((p) => !p)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              onClick={() => void handleDownloadWorkspacePdf()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
             >
-              <Plus className="h-4 w-4" />
-              <span>New Incident</span>
+              <Download className="h-3.5 w-3.5" />
+              <span>Executive PDF</span>
             </button>
-          ) : null}
+            {canWrite ? (
+              <button
+                type="button"
+                onClick={() => setShowCreate((p) => !p)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <Plus className="h-4 w-4" />
+                <span>New Incident</span>
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {showCreate && canWrite ? (
@@ -334,10 +433,22 @@ export function IncidentReportsWorkspace({ activeRole }: IncidentReportsWorkspac
           ) : (
             <div className="mt-4 space-y-4 text-xs">
               <div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge tone={SEVERITY_TONE[selected.severity]}>{selected.severity}</Badge>
-                  <Badge tone={STATUS_TONE[selected.status]}>{selected.status}</Badge>
-                  <span className="font-mono text-slate-400">Score {selected.risk_score}/100</span>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={SEVERITY_TONE[selected.severity]}>{selected.severity}</Badge>
+                    <Badge tone={STATUS_TONE[selected.status]}>{selected.status}</Badge>
+                    <span className="font-mono text-slate-400">Score {selected.risk_score}/100</span>
+                  </div>
+                  {onAskAi ? (
+                    <button
+                      type="button"
+                      onClick={() => onAskAi(selected.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                    >
+                      <Bot className="h-3 w-3" />
+                      <span>Ask AI</span>
+                    </button>
+                  ) : null}
                 </div>
                 <p className="mt-2 text-sm font-semibold text-slate-100">{selected.title}</p>
                 <p className="mt-1 leading-relaxed text-slate-300">{selected.description}</p>
@@ -381,13 +492,69 @@ export function IncidentReportsWorkspace({ activeRole }: IncidentReportsWorkspac
                           <span className="truncate font-mono text-[11px] text-sky-300">
                             [{ioc.ioc_type.toUpperCase()}] {ioc.ioc_value}
                           </span>
-                          <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          <div className="flex shrink-0 items-center gap-1">
+                            <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                            {canWrite ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleUnlinkIoc(ioc.indicator_id)}
+                                title="Unlink IOC"
+                                className="rounded p-0.5 text-slate-400 hover:text-rose-300"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
                         <p className="mt-0.5 text-[10px] text-slate-400">{ioc.link_reason}</p>
                       </li>
                     ))}
                   </ul>
                 )}
+
+                {canWrite && workspaceIocs.length > 0 ? (
+                  <div className="mt-2.5 space-y-1.5 rounded-lg border border-slate-800/80 bg-[#06070a] p-2">
+                    <select
+                      aria-label="Select IOC to link"
+                      value={linkIocId}
+                      onChange={(e) => setLinkIocId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-800 bg-[#0d1017] px-2 py-1 text-[11px] text-slate-200"
+                    >
+                      <option value="">Attach existing workspace IOC...</option>
+                      {workspaceIocs
+                        .filter(
+                          (ind) =>
+                            !selected.linked_iocs.some((l) => l.indicator_id === ind.id),
+                        )
+                        .map((ind) => (
+                          <option key={ind.id} value={ind.id}>
+                            [{ind.ioc_type.toUpperCase()}] {ind.ioc_value.slice(0, 48)}
+                          </option>
+                        ))}
+                    </select>
+                    {linkIocId ? (
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={linkReason}
+                          onChange={(e) => setLinkReason(e.target.value)}
+                          placeholder="Correlation reason..."
+                          className="flex-1 rounded-lg border border-slate-800 bg-[#0d1017] px-2 py-1 text-[11px] text-slate-200"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleLinkIoc()}
+                          className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950"
+                        >
+                          <Link2 className="h-3 w-3" />
+                          <span>Link</span>
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               <div>
@@ -399,6 +566,25 @@ export function IncidentReportsWorkspace({ activeRole }: IncidentReportsWorkspac
                     <li key={rec}>{rec}</li>
                   ))}
                 </ul>
+                {canWrite ? (
+                  <div className="mt-2 flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newRec}
+                      onChange={(e) => setNewRec(e.target.value)}
+                      placeholder="Add remediation step..."
+                      className="flex-1 rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 text-[11px] text-slate-200"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || !newRec.trim()}
+                      onClick={() => void handleAddRecommendation()}
+                      className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40"
+                    >
+                      Add Step
+                    </button>
+                  </div>
+                ) : null}
               </div>
 
               <button

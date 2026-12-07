@@ -280,6 +280,77 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
       );
     }
 
+    if (url.endsWith("/analyze/url/batch")) {
+      return new Response(
+        JSON.stringify({
+          total_submitted: 2,
+          analyzed_count: 2,
+          benign_count: 1,
+          suspicious_count: 0,
+          malicious_count: 1,
+          results: [
+            {
+              id: "66666666-6666-6666-6666-666666666666",
+              workspace_id: authPayload.active_workspace.id,
+              submitted_url: "http://paypal.com.verify-account.tk/login",
+              normalized_url: "http://paypal.com.verify-account.tk/login",
+              registered_domain: "verify-account.tk",
+              risk_score: 72,
+              classification: "malicious",
+              has_https: false,
+              is_shortener: false,
+              domain_age_days: null,
+              domain_registrar: null,
+              rdap_status: "unavailable",
+              network_status: "skipped",
+              lexical_features: {
+                url_length: 41,
+                host_length: 28,
+                path_length: 6,
+                query_length: 0,
+                subdomain_count: 2,
+                hyphen_count: 1,
+                digit_count: 0,
+                special_char_count: 0,
+                domain_entropy: 3.4,
+                path_entropy: 2.5,
+                has_https: false,
+                has_ip_literal: false,
+                has_punycode: false,
+                has_userinfo: false,
+                has_non_standard_port: false,
+                is_shortener: false,
+                has_suspicious_tld: true,
+                has_executable_extension: false,
+                phishing_keyword_hits: ["login", "verify"],
+                brand_impersonation_hits: ["paypal"],
+              },
+              indicators: [],
+              redirect_chain: [],
+              ml_prediction: {
+                status: "active",
+                probability: 0.94,
+                model_version: "url-xgb-v1.0.0",
+                summary: "Model url-xgb-v1.0.0 predicted 94.00% phishing probability.",
+              },
+              intel_verification: {
+                verdict: "unavailable",
+                confirmed_malicious: false,
+                detections: 0,
+                summary: "External threat intel keys not configured.",
+                providers: [],
+              },
+              explanation: "Flagged phishing patterns.",
+              recommended_action: "Do not open this URL.",
+              created_at: "2026-12-05T12:00:00Z",
+            },
+          ],
+          errors: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
     if (url.includes("/analyze/url/history")) {
       return new Response(
         JSON.stringify({
@@ -482,6 +553,34 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
       );
     }
 
+    if (url.includes("/analyze/login-logs/events")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: "77777777-7777-7777-7777-777777777774",
+              import_batch_id: "77777777-7777-7777-7777-777777777773",
+              event_timestamp: "2026-12-05T02:14:01Z",
+              username: "alice.morgan@acme.sec",
+              source_ip: "185.220.101.45",
+              country_code: "RU",
+              city: "Moscow",
+              user_agent: "python-requests/2.32",
+              status: "failed",
+              failure_reason: "invalid_password",
+              anomaly_score: 0.91,
+              is_anomalous: true,
+              model_version: "login-iforest-v1.0.0",
+              anomaly_reasons: ["Impossible travel: Moscow to Tokyo within 6 hours"],
+              created_at: "2026-12-05T12:00:00Z",
+            },
+          ],
+          pagination: { page: 1, page_size: 10, total_items: 1, total_pages: 1 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
     if (url.includes("/analyze/login-logs/batches")) {
       return new Response(JSON.stringify({ batches: [] }), {
         status: 200,
@@ -526,6 +625,39 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
           recommended_action: "Reset passwords and block abusive IPs.",
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/threats/lookup")) {
+      return new Response(
+        JSON.stringify({
+          query: "verify-account.tk",
+          total_matches: 2,
+          matches_by_module: { ioc: 1, incident: 1, url: 0, file: 0, email: 0, login: 0 },
+          matches: [
+            {
+              module: "ioc",
+              record_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+              title: "[DOMAIN] verify-account.tk",
+              subtitle: "phishing_infrastructure · source=static_heuristic",
+              severity_or_verdict: "critical",
+              timestamp: "2026-12-05T12:00:00Z",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.endsWith("/threats/import")) {
+      return new Response(
+        JSON.stringify({
+          imported_count: 3,
+          skipped_count: 0,
+          skipped_values: [],
+          indicators: [],
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } },
       );
     }
 
@@ -583,6 +715,38 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
             },
           ],
           pagination: { page: 1, page_size: 12, total_items: 1, total_pages: 1 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.match(/\/incidents\/[^/?]+\/iocs/) || url.match(/\/incidents\/[^/?]+$/)) {
+      return new Response(
+        JSON.stringify({
+          id: "88888888-8888-8888-8888-888888888888",
+          workspace_id: authPayload.active_workspace.id,
+          title: "Cross-Module Phishing Infrastructure: verify-account.tk",
+          description: "Correlated URL and Email phishing activity.",
+          severity: "high",
+          status: "open",
+          correlation_key: "domain:verify-account.tk",
+          risk_score: 82,
+          linked_ioc_count: 1,
+          recommendations: ["Block verify-account.tk across DNS and email gateway."],
+          created_at: "2026-12-05T12:00:00Z",
+          updated_at: "2026-12-05T12:00:00Z",
+          resolved_at: null,
+          evidence: { domain: "verify-account.tk" },
+          linked_iocs: [
+            {
+              indicator_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+              ioc_type: "domain",
+              ioc_value: "verify-account.tk",
+              severity: "critical",
+              is_confirmed_malicious: true,
+              link_reason: "Linked during analyst investigation",
+            },
+          ],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
@@ -804,5 +968,44 @@ describe("ShadowTrace Full Platform Integration UI", () => {
     await user.click(screen.getByRole("button", { name: /^Settings$/i }));
     await user.click(await screen.findByRole("button", { name: /Audit Logs/i }));
     expect(await screen.findByText("Owner or Admin Role Required")).toBeInTheDocument();
+  });
+
+  it("supports batch URL scan, threat pivot lookup, bulk IOC import, and Ask AI deep-linking", async () => {
+    mockBackendFetch({ role: "owner" });
+    tokenStorage.setSession(
+      "access.jwt.token",
+      "refresh.jwt.token",
+      SAMPLE_AUTH_RESPONSE.active_workspace.id,
+    );
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText("Platform Foundation & Runtime Telemetry");
+
+    // Batch URL Scan
+    await user.click(screen.getByRole("button", { name: /URL Analyzer/i }));
+    await user.click(await screen.findByRole("button", { name: /Batch Scan/i }));
+    await user.click(screen.getByRole("button", { name: /Load Sample Batch/i }));
+    await user.click(screen.getByRole("button", { name: /Run Batch Scan/i }));
+    expect(await screen.findByText(/Batch Inspection Summary/i)).toBeInTheDocument();
+
+    // Threat Intelligence: Bulk Import & Cross-Module Pivot Lookup
+    await user.click(screen.getByRole("button", { name: /Threat Intelligence/i }));
+    await user.click(await screen.findByRole("button", { name: /Bulk Import/i }));
+    await user.click(screen.getByRole("button", { name: /Load Sample Feed/i }));
+    await user.click(screen.getByRole("button", { name: /Import IOCs/i }));
+    expect(await screen.findByText(/Bulk import complete: 3 indicator/i)).toBeInTheDocument();
+
+    const lookupBox = screen.getByLabelText(/Cross-module lookup query/i);
+    await user.type(lookupBox, "verify-account.tk");
+    await user.click(screen.getByRole("button", { name: /Run Lookup/i }));
+    expect(await screen.findByText(/\[DOMAIN\] verify-account\.tk/i)).toBeInTheDocument();
+
+    // Incident Reports: inspect details and pivot via Ask AI
+    await user.click(screen.getByRole("button", { name: /Incident Reports/i }));
+    await user.click(await screen.findByRole("button", { name: /^Details$/i }));
+    expect(await screen.findByText(/Linked Threat Indicators \(1\)/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Ask AI/i }));
+    expect(await screen.findByLabelText(/Grounding context type/i)).toHaveValue("incident");
   });
 });

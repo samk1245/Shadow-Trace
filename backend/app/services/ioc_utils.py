@@ -1,5 +1,7 @@
-"""Shared ThreatIndicator (IOC) upsert and risk classification utilities."""
+"""Shared ThreatIndicator (IOC) upsert, inference, and risk classification utilities."""
 
+import ipaddress
+import re
 import uuid
 from datetime import UTC, datetime
 
@@ -7,6 +9,34 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.intelligence import ThreatIndicator
+
+_SHA256_RE = re.compile(r"^[A-Fa-f0-9]{64}$")
+_EMAIL_RE = re.compile(r"^[^@\s]{1,128}@[^@\s.]+\.[^@\s]{2,}$")
+_DOMAIN_RE = re.compile(
+    r"^(?=.{3,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$"
+)
+
+
+def infer_ioc_type(raw_value: str) -> str | None:
+    """Classify a raw indicator string into sha256, url, ip, email, or domain."""
+    val = raw_value.strip()
+    if not val or val.startswith("#"):
+        return None
+    if _SHA256_RE.fullmatch(val):
+        return "sha256"
+    lowered = val.lower()
+    if lowered.startswith(("http://", "https://")) and len(val) >= 10:
+        return "url"
+    try:
+        ipaddress.ip_address(val)
+        return "ip"
+    except ValueError:
+        pass
+    if _EMAIL_RE.fullmatch(val):
+        return "email"
+    if _DOMAIN_RE.fullmatch(val):
+        return "domain"
+    return None
 
 
 def classify_risk_score(risk_score: int) -> str:

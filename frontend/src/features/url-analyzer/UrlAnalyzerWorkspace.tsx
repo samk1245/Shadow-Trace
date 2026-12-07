@@ -1,9 +1,11 @@
 import {
   AlertTriangle,
   ArrowRight,
+  Bot,
   Clock,
   ExternalLink,
   Globe,
+  Layers,
   Lock,
   Radar,
   Search,
@@ -21,10 +23,14 @@ import type {
   ThreatClassification,
   UrlAnalysisListItem,
   UrlAnalysisResponse,
+  UrlBatchAnalyzeResponse,
 } from "../../types/urlAnalysis";
 
 interface UrlAnalyzerWorkspaceProps {
   activeRole: RoleName;
+  prefillUrl?: { url: string; nonce: number } | null;
+  onAskAi?: (analysisId: string) => void;
+  onLookupDomain?: (domain: string) => void;
 }
 
 const CLASSIFICATION_TONE: Record<ThreatClassification, "emerald" | "amber" | "red"> = {
@@ -40,13 +46,21 @@ const SEVERITY_TONE: Record<"low" | "medium" | "high" | "critical", "neutral" | 
   critical: "red",
 };
 
-export function UrlAnalyzerWorkspace({ activeRole }: UrlAnalyzerWorkspaceProps) {
+export function UrlAnalyzerWorkspace({
+  activeRole,
+  prefillUrl,
+  onAskAi,
+  onLookupDomain,
+}: UrlAnalyzerWorkspaceProps) {
+  const [scanMode, setScanMode] = useState<"single" | "batch">("single");
   const [urlInput, setUrlInput] = useState("");
+  const [batchInput, setBatchInput] = useState("");
   const [inspectNetwork, setInspectNetwork] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [selectedAnalysis, setSelectedAnalysis] = useState<UrlAnalysisResponse | null>(null);
+  const [batchResult, setBatchResult] = useState<UrlBatchAnalyzeResponse | null>(null);
   const [history, setHistory] = useState<UrlAnalysisListItem[]>([]);
   const [historyFilter, setHistoryFilter] = useState<ThreatClassification | "">("");
   const [historyPage, setHistoryPage] = useState(1);
@@ -54,6 +68,13 @@ export function UrlAnalyzerWorkspace({ activeRole }: UrlAnalyzerWorkspaceProps) 
   const [loadingHistory, setLoadingHistory] = useState(true);
 
   const canAnalyze = activeRole !== "viewer";
+
+  useEffect(() => {
+    if (prefillUrl?.url) {
+      setScanMode("single");
+      setUrlInput(prefillUrl.url);
+    }
+  }, [prefillUrl]);
 
   const loadHistory = useCallback(async () => {
     setLoadingHistory(true);
@@ -98,6 +119,40 @@ export function UrlAnalyzerWorkspace({ activeRole }: UrlAnalyzerWorkspaceProps) 
     }
   }
 
+  async function handleBatchAnalyze(event: FormEvent) {
+    event.preventDefault();
+    if (!canAnalyze) {
+      return;
+    }
+    const urls = batchInput
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+    if (urls.length === 0) {
+      setError("Paste at least one URL (one per line) to run batch inspection.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await urlAnalyzerApi.analyzeBatch({
+        urls,
+        inspect_network: inspectNetwork,
+      });
+      setBatchResult(res);
+      if (res.results.length > 0) {
+        setSelectedAnalysis(res.results[0]);
+      }
+      setHistoryPage(1);
+      await loadHistory();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Batch URL analysis failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleOpenHistoryItem(id: string) {
     setError(null);
     try {
@@ -127,79 +182,203 @@ export function UrlAnalyzerWorkspace({ activeRole }: UrlAnalyzerWorkspaceProps) 
               registration age, and external threat intelligence feeds independently.
             </p>
           </div>
-        </div>
 
-        <form onSubmit={(e) => void handleAnalyze(e)} className="mt-5 space-y-3">
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
-              <Globe className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-slate-500" />
-              <input
-                id="url-analyzer-input"
-                type="text"
-                required
-                disabled={!canAnalyze || submitting}
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="https://suspicious-domain.example/login"
-                aria-label="URL to analyze"
-                className="w-full rounded-xl border border-slate-800 bg-[#06070a] py-2.5 pr-4 pl-10 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-50"
-              />
-            </div>
-
+          <div className="inline-flex rounded-xl border border-slate-800 bg-[#06070a] p-1 text-xs">
             <button
-              type="submit"
-              disabled={!canAnalyze || submitting || !urlInput.trim()}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              onClick={() => setScanMode("single")}
+              className={cn(
+                "rounded-lg px-3 py-1.5 font-medium transition",
+                scanMode === "single"
+                  ? "bg-emerald-500 text-slate-950"
+                  : "text-slate-400 hover:text-slate-200",
+              )}
             >
-              <Search className="h-4 w-4" />
-              <span>{submitting ? "Inspecting..." : "Analyze URL"}</span>
+              Single URL
+            </button>
+            <button
+              type="button"
+              onClick={() => setScanMode("batch")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-medium transition",
+                scanMode === "batch"
+                  ? "bg-emerald-500 text-slate-950"
+                  : "text-slate-400 hover:text-slate-200",
+              )}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>Batch Scan (Max 20)</span>
             </button>
           </div>
+        </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-slate-300">
-              <input
-                type="checkbox"
-                checked={inspectNetwork}
-                disabled={!canAnalyze || submitting}
-                onChange={(e) => setInspectNetwork(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-700 bg-[#06070a] text-emerald-500"
-              />
-              <span>Run SSRF-guarded redirect probe, RDAP age, & external intel check</span>
-            </label>
-
-            {canAnalyze ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-slate-500">Test samples:</span>
-                {[
-                  { label: "Benign RFC", value: "https://example.com/security" },
-                  {
-                    label: "Phish Pattern",
-                    value: "http://paypal.com.verify-account.tk/login/confirm",
-                  },
-                  { label: "SSRF Guard", value: "http://169.254.169.254/latest/meta-data/" },
-                ].map((sample) => (
-                  <button
-                    key={sample.label}
-                    type="button"
-                    onClick={() => setUrlInput(sample.value)}
-                    className="rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 font-mono text-[11px] text-slate-300 transition hover:border-sky-500/40 hover:text-sky-300"
-                  >
-                    {sample.label}
-                  </button>
-                ))}
+        {scanMode === "single" ? (
+          <form onSubmit={(e) => void handleAnalyze(e)} className="mt-5 space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="relative flex-1">
+                <Globe className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-slate-500" />
+                <input
+                  id="url-analyzer-input"
+                  type="text"
+                  required
+                  disabled={!canAnalyze || submitting}
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  placeholder="https://suspicious-domain.example/login"
+                  aria-label="URL to analyze"
+                  className="w-full rounded-xl border border-slate-800 bg-[#06070a] py-2.5 pr-4 pl-10 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-50"
+                />
               </div>
-            ) : (
-              <span className="text-amber-300">
-                Viewer role is read-only. Analyst role or higher required to run new scans.
-              </span>
-            )}
-          </div>
-        </form>
+
+              <button
+                type="submit"
+                disabled={!canAnalyze || submitting || !urlInput.trim()}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Search className="h-4 w-4" />
+                <span>{submitting ? "Inspecting..." : "Analyze URL"}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={inspectNetwork}
+                  disabled={!canAnalyze || submitting}
+                  onChange={(e) => setInspectNetwork(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-700 bg-[#06070a] text-emerald-500"
+                />
+                <span>Run SSRF-guarded redirect probe, RDAP age, & external intel check</span>
+              </label>
+
+              {canAnalyze ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-slate-500">Test samples:</span>
+                  {[
+                    { label: "Benign RFC", value: "https://example.com/security" },
+                    {
+                      label: "Phish Pattern",
+                      value: "http://paypal.com.verify-account.tk/login/confirm",
+                    },
+                    { label: "SSRF Guard", value: "http://169.254.169.254/latest/meta-data/" },
+                  ].map((sample) => (
+                    <button
+                      key={sample.label}
+                      type="button"
+                      onClick={() => setUrlInput(sample.value)}
+                      className="rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 font-mono text-[11px] text-slate-300 transition hover:border-sky-500/40 hover:text-sky-300"
+                    >
+                      {sample.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-amber-300">
+                  Viewer role is read-only. Analyst role or higher required to run new scans.
+                </span>
+              )}
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={(e) => void handleBatchAnalyze(e)} className="mt-5 space-y-3">
+            <textarea
+              rows={5}
+              required
+              disabled={!canAnalyze || submitting}
+              value={batchInput}
+              onChange={(e) => setBatchInput(e.target.value)}
+              aria-label="Batch URLs to analyze"
+              placeholder="Paste up to 20 URLs (one per line) for parallel static, ML & SSRF inspection..."
+              className="w-full rounded-xl border border-slate-800 bg-[#06070a] p-3.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={inspectNetwork}
+                    disabled={!canAnalyze || submitting}
+                    onChange={(e) => setInspectNetwork(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-700 bg-[#06070a] text-emerald-500"
+                  />
+                  <span>Probe redirects & external intel</span>
+                </label>
+                {canAnalyze ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBatchInput(
+                        "https://example.com/security\nhttp://paypal.com.verify-account.tk/login/confirm\nhttp://169.254.169.254/latest/meta-data/",
+                      )
+                    }
+                    className="rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 font-mono text-[11px] text-sky-300 hover:border-sky-500/40"
+                  >
+                    Load Sample Batch
+                  </button>
+                ) : null}
+              </div>
+
+              <button
+                type="submit"
+                disabled={!canAnalyze || submitting || !batchInput.trim()}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+              >
+                <Layers className="h-4 w-4" />
+                <span>{submitting ? "Running Batch..." : "Run Batch Scan"}</span>
+              </button>
+            </div>
+          </form>
+        )}
       </Card>
 
       {error ? (
         <StatusBanner variant="error" title="URL Inspection Notice" description={error} />
+      ) : null}
+
+      {batchResult ? (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                Batch Inspection Summary ({batchResult.analyzed_count}/{batchResult.total_submitted} analyzed)
+              </h3>
+              <p className="text-xs text-slate-400">
+                Click any URL below to inspect its full lexical, ML, redirect, and intel breakdown.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Badge tone="emerald">Benign: {batchResult.benign_count}</Badge>
+              <Badge tone="amber">Suspicious: {batchResult.suspicious_count}</Badge>
+              <Badge tone="red">Malicious: {batchResult.malicious_count}</Badge>
+            </div>
+          </div>
+
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {batchResult.results.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSelectedAnalysis(item)}
+                className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#06070a] p-2.5 text-left text-xs transition hover:border-emerald-500/40"
+              >
+                <span className="truncate font-mono text-slate-200">{item.normalized_url}</span>
+                <Badge tone={CLASSIFICATION_TONE[item.classification]}>
+                  {item.classification} · {item.risk_score}
+                </Badge>
+              </button>
+            ))}
+          </div>
+          {batchResult.errors.length > 0 ? (
+            <div className="mt-3 space-y-1 text-xs text-rose-300">
+              {batchResult.errors.map((errItem) => (
+                <p key={errItem.submitted_url}>
+                  Skipped {errItem.submitted_url}: {errItem.error}
+                </p>
+              ))}
+            </div>
+          ) : null}
+        </Card>
       ) : null}
 
       {selectedAnalysis ? (
@@ -220,6 +399,26 @@ export function UrlAnalyzerWorkspace({ activeRole }: UrlAnalyzerWorkspaceProps) 
                   ) : null}
                   {selectedAnalysis.network_status === "blocked_ssrf" ? (
                     <Badge tone="red">SSRF Blocked</Badge>
+                  ) : null}
+                  {onAskAi ? (
+                    <button
+                      type="button"
+                      onClick={() => onAskAi(selectedAnalysis.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                    >
+                      <Bot className="h-3 w-3" />
+                      <span>Ask AI</span>
+                    </button>
+                  ) : null}
+                  {onLookupDomain ? (
+                    <button
+                      type="button"
+                      onClick={() => onLookupDomain(selectedAnalysis.registered_domain)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#06070a] px-2.5 py-0.5 text-[11px] font-medium text-slate-200 hover:border-emerald-500/40"
+                    >
+                      <Search className="h-3 w-3" />
+                      <span>Lookup Domain</span>
+                    </button>
                   ) : null}
                 </div>
 

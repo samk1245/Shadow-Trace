@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_app_settings, get_current_auth, get_db, require_role
 from app.core.config import Settings
-from app.core.exceptions import BadRequestError, ResourceNotFoundError
+from app.core.exceptions import BadRequestError, ResourceNotFoundError, ShadowTraceError
 from app.models.analyses import EmailAnalysis, FileAnalysis, UrlAnalysis
 from app.schemas.common import PaginationMeta
 from app.schemas.file_email_analysis import (
@@ -32,7 +32,11 @@ from app.schemas.url_analysis import (
     UrlAnalysisListResponse,
     UrlAnalysisResponse,
     UrlAnalyzeRequest,
+    UrlBatchAnalyzeRequest,
+    UrlBatchAnalyzeResponse,
+    UrlBatchItemError,
 )
+from app.services.audit import record_audit_event
 from app.services.auth_service import ensure_utc
 from app.services.email_analyzer import analyze_and_persist_email, email_record_to_response
 from app.services.file_analyzer import (
@@ -72,6 +76,78 @@ async def analyze_url(
         user_id=auth.user.id,
         settings=settings,
         request=request,
+    )
+
+
+@router.post(
+    "/url/batch",
+    response_model=UrlBatchAnalyzeResponse,
+    summary="Batch inspect up to 20 URLs safely in the active workspace",
+)
+async def analyze_url_batch(
+    payload: UrlBatchAnalyzeRequest,
+    request: Request,
+    auth: AuthContext = Depends(require_role("analyst")),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> UrlBatchAnalyzeResponse:
+    """Analyze a deduplicated batch of up to 20 URLs and aggregate verdicts."""
+    seen: set[str] = set()
+    targets: list[str] = []
+    for raw in payload.urls:
+        cleaned = raw.strip()
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        targets.append(cleaned)
+
+    if not targets:
+        raise BadRequestError("Provide at least one non-empty URL to inspect.")
+
+    workspace_id = auth.workspace.id
+    user_id = auth.user.id
+    results: list[UrlAnalysisResponse] = []
+    errors: list[UrlBatchItemError] = []
+
+    for target in targets:
+        try:
+            res = await analyze_and_persist_url(
+                db,
+                payload=UrlAnalyzeRequest(url=target, inspect_network=payload.inspect_network),
+                workspace_id=workspace_id,
+                user_id=user_id,
+                settings=settings,
+                request=request,
+            )
+            results.append(res)
+        except (ShadowTraceError, ValueError) as exc:
+            await db.rollback()
+            errors.append(UrlBatchItemError(submitted_url=target, error=str(exc)))
+
+    await record_audit_event(
+        db,
+        action="analysis.url_batch",
+        resource_type="url_analysis",
+        workspace_id=workspace_id,
+        actor_user_id=user_id,
+        status="success",
+        request=request,
+        details={
+            "total_submitted": len(targets),
+            "analyzed_count": len(results),
+            "error_count": len(errors),
+        },
+    )
+    await db.commit()
+
+    return UrlBatchAnalyzeResponse(
+        total_submitted=len(targets),
+        analyzed_count=len(results),
+        benign_count=sum(1 for r in results if r.classification == "benign"),
+        suspicious_count=sum(1 for r in results if r.classification == "suspicious"),
+        malicious_count=sum(1 for r in results if r.classification == "malicious"),
+        results=results,
+        errors=errors,
     )
 
 

@@ -11,11 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_current_auth, get_db, require_role
 from app.core.exceptions import ResourceNotFoundError
+from app.models.analyses import EmailAnalysis, FileAnalysis, LoginEvent, UrlAnalysis
 from app.models.intelligence import IncidentIndicatorLink, SecurityIncident, ThreatIndicator
 from app.schemas.common import PaginationMeta
 from app.schemas.incidents_reports import (
     IncidentCreateRequest,
     IncidentLinkedIoc,
+    IncidentLinkIocsRequest,
     IncidentListResponse,
     IncidentUpdateRequest,
     ReportListResponse,
@@ -26,7 +28,7 @@ from app.schemas.incidents_reports import (
 from app.services.audit import record_audit_event
 from app.services.auth_service import ensure_utc
 from app.services.correlation import recompute_workspace_posture_score
-from app.services.pdf_reporter import generate_incident_pdf_bytes
+from app.services.pdf_reporter import generate_incident_pdf_bytes, generate_workspace_pdf_bytes
 
 router = APIRouter(tags=["Incidents & PDF Reports"])
 
@@ -285,6 +287,131 @@ async def update_incident(
     )
 
 
+@router.post(
+    "/incidents/{incident_id}/iocs",
+    response_model=SecurityIncidentDetail,
+    summary="Link existing workspace Threat Indicators (IOCs) to an incident",
+)
+async def link_incident_iocs(
+    incident_id: uuid.UUID,
+    payload: IncidentLinkIocsRequest,
+    request: Request,
+    auth: AuthContext = Depends(require_role("analyst")),
+    db: AsyncSession = Depends(get_db),
+) -> SecurityIncidentDetail:
+    """Attach workspace-scoped IOCs to a SecurityIncident during triage."""
+    inc = await db.scalar(
+        select(SecurityIncident).where(
+            SecurityIncident.id == incident_id,
+            SecurityIncident.workspace_id == auth.workspace.id,
+        )
+    )
+    if inc is None:
+        raise ResourceNotFoundError("Security incident not found.")
+
+    valid_iocs = (
+        await db.scalars(
+            select(ThreatIndicator).where(
+                ThreatIndicator.workspace_id == auth.workspace.id,
+                ThreatIndicator.id.in_(payload.indicator_ids),
+            )
+        )
+    ).all()
+    if not valid_iocs:
+        raise ResourceNotFoundError("No matching workspace threat indicators found to link.")
+
+    added = 0
+    for ioc in valid_iocs:
+        exists = await db.scalar(
+            select(IncidentIndicatorLink).where(
+                IncidentIndicatorLink.incident_id == inc.id,
+                IncidentIndicatorLink.indicator_id == ioc.id,
+            )
+        )
+        if exists is None:
+            db.add(
+                IncidentIndicatorLink(
+                    incident_id=inc.id,
+                    indicator_id=ioc.id,
+                    link_reason=payload.link_reason.strip(),
+                )
+            )
+            added += 1
+
+    await record_audit_event(
+        db,
+        action="incident.ioc_linked",
+        resource_type="security_incident",
+        resource_id=str(inc.id),
+        workspace_id=auth.workspace.id,
+        actor_user_id=auth.user.id,
+        status="success",
+        request=request,
+        details={"linked_added": added, "requested": len(payload.indicator_ids)},
+    )
+    await db.commit()
+    await db.refresh(inc)
+    linked = await _fetch_linked_iocs(db, inc.id)
+    return SecurityIncidentDetail(
+        **_incident_item(inc, len(linked)).model_dump(),
+        evidence=inc.evidence or {},
+        linked_iocs=linked,
+    )
+
+
+@router.delete(
+    "/incidents/{incident_id}/iocs/{indicator_id}",
+    response_model=SecurityIncidentDetail,
+    summary="Unlink a Threat Indicator from a security incident",
+)
+async def unlink_incident_ioc(
+    incident_id: uuid.UUID,
+    indicator_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(require_role("analyst")),
+    db: AsyncSession = Depends(get_db),
+) -> SecurityIncidentDetail:
+    """Remove an IOC association from a workspace SecurityIncident."""
+    inc = await db.scalar(
+        select(SecurityIncident).where(
+            SecurityIncident.id == incident_id,
+            SecurityIncident.workspace_id == auth.workspace.id,
+        )
+    )
+    if inc is None:
+        raise ResourceNotFoundError("Security incident not found.")
+
+    link = await db.scalar(
+        select(IncidentIndicatorLink).where(
+            IncidentIndicatorLink.incident_id == inc.id,
+            IncidentIndicatorLink.indicator_id == indicator_id,
+        )
+    )
+    if link is None:
+        raise ResourceNotFoundError("IOC link not found on this incident.")
+
+    await db.delete(link)
+    await record_audit_event(
+        db,
+        action="incident.ioc_unlinked",
+        resource_type="security_incident",
+        resource_id=str(inc.id),
+        workspace_id=auth.workspace.id,
+        actor_user_id=auth.user.id,
+        status="success",
+        request=request,
+        details={"indicator_id": str(indicator_id)},
+    )
+    await db.commit()
+    await db.refresh(inc)
+    linked = await _fetch_linked_iocs(db, inc.id)
+    return SecurityIncidentDetail(
+        **_incident_item(inc, len(linked)).model_dump(),
+        evidence=inc.evidence or {},
+        linked_iocs=linked,
+    )
+
+
 @router.get(
     "/reports",
     response_model=ReportListResponse,
@@ -331,6 +458,101 @@ async def list_reports(
             )
             for inc in incidents
         ]
+    )
+
+
+@router.get(
+    "/reports/workspace/pdf",
+    summary="Generate and download a sanitized Executive Workspace Security Posture PDF",
+)
+async def download_workspace_pdf(
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Render and stream an executive PDF posture and threat summary for the workspace."""
+    ws_id = auth.workspace.id
+    posture_score, posture_grade, posture_factors = await recompute_workspace_posture_score(
+        db, ws_id
+    )
+
+    url_count = int((await db.scalar(select(func.count(UrlAnalysis.id)).where(UrlAnalysis.workspace_id == ws_id))) or 0)
+    file_count = int((await db.scalar(select(func.count(FileAnalysis.id)).where(FileAnalysis.workspace_id == ws_id))) or 0)
+    email_count = int((await db.scalar(select(func.count(EmailAnalysis.id)).where(EmailAnalysis.workspace_id == ws_id))) or 0)
+    login_count = int((await db.scalar(select(func.count(LoginEvent.id)).where(LoginEvent.workspace_id == ws_id))) or 0)
+    anom_count = int(
+        (
+            await db.scalar(
+                select(func.count(LoginEvent.id)).where(
+                    LoginEvent.workspace_id == ws_id,
+                    LoginEvent.is_anomalous.is_(True),
+                )
+            )
+        )
+        or 0
+    )
+
+    incidents = (
+        await db.scalars(
+            select(SecurityIncident)
+            .where(SecurityIncident.workspace_id == ws_id)
+            .order_by(SecurityIncident.risk_score.desc(), SecurityIncident.created_at.desc())
+            .limit(25)
+        )
+    ).all()
+    top_iocs = (
+        await db.scalars(
+            select(ThreatIndicator)
+            .where(ThreatIndicator.workspace_id == ws_id)
+            .order_by(ThreatIndicator.is_confirmed_malicious.desc(), ThreatIndicator.confidence.desc())
+            .limit(30)
+        )
+    ).all()
+
+    total_iocs = int(
+        (await db.scalar(select(func.count(ThreatIndicator.id)).where(ThreatIndicator.workspace_id == ws_id)))
+        or 0
+    )
+    open_incidents = sum(1 for i in incidents if i.status in {"open", "investigating"})
+
+    pdf_bytes = generate_workspace_pdf_bytes(
+        workspace=auth.workspace,
+        posture_score=posture_score,
+        posture_grade=posture_grade,
+        posture_factors=posture_factors,
+        scan_counts={
+            "url_scans": url_count,
+            "file_scans": file_count,
+            "email_scans": email_count,
+            "login_events": login_count,
+            "anomalous_logins": anom_count,
+            "total_iocs": total_iocs,
+            "open_incidents": open_incidents,
+        },
+        incidents=incidents,
+        top_iocs=top_iocs,
+        generated_by_email=auth.user.email,
+    )
+
+    await record_audit_event(
+        db,
+        action="report.workspace_pdf_exported",
+        resource_type="workspace",
+        resource_id=str(ws_id),
+        workspace_id=ws_id,
+        actor_user_id=auth.user.id,
+        status="success",
+        request=request,
+        details={"bytes": len(pdf_bytes), "posture_score": posture_score},
+    )
+    await db.commit()
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="shadowtrace-workspace-posture.pdf"'
+        },
     )
 
 

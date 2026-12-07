@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     LLM_API_KEY: SecretStr | None = None
     LLM_MODEL: str = "gpt-4o-mini"
     EXTERNAL_API_TIMEOUT_SECONDS: float = Field(default=8.0, ge=1.0, le=30.0)
+    ENABLE_BACKGROUND_WORKERS: bool = False
+    WORKER_SWEEP_INTERVAL_SECONDS: int = Field(default=300, ge=15, le=86400)
 
     @field_validator("API_PREFIX")
     @classmethod

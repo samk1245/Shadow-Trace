@@ -13,6 +13,7 @@ from app.core.logging import configure_logging, get_logger
 from app.core.rate_limit import register_rate_limiting
 from app.core.security import RequestContextMiddleware, SecurityHeadersMiddleware
 from app.db.session import create_engine_for_settings, create_session_factory
+from app.workers.correlation_worker import WorkspaceSweepManager
 
 logger = get_logger(__name__)
 
@@ -22,8 +23,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Initialize database pools on startup and release resources on shutdown."""
     settings: Settings = app.state.settings
     engine = create_engine_for_settings(settings)
+    session_factory = create_session_factory(engine)
+    sweep_worker = WorkspaceSweepManager(
+        enabled=settings.ENABLE_BACKGROUND_WORKERS,
+        interval_seconds=settings.WORKER_SWEEP_INTERVAL_SECONDS,
+    )
     app.state.engine = engine
-    app.state.session_factory = create_session_factory(engine)
+    app.state.session_factory = session_factory
+    app.state.sweep_worker = sweep_worker
+    sweep_worker.start(session_factory)
 
     logger.info(
         "shadowtrace_startup",
@@ -31,10 +39,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         version=settings.APP_VERSION,
         environment=settings.APP_ENV,
         db_driver=settings.database_driver,
+        workers_enabled=settings.ENABLE_BACKGROUND_WORKERS,
     )
     try:
         yield
     finally:
+        await sweep_worker.stop()
         await engine.dispose()
         logger.info("shadowtrace_shutdown")
 

@@ -193,3 +193,25 @@ async def architecture_status(
 async def ml_models_status() -> dict[str, Any]:
     """Return active model availability, feature counts, and benchmark evaluation metrics."""
     return get_ml_models_telemetry()
+
+
+@router.get(
+    "/system/workers",
+    summary="Inspect background correlation worker lifecycle and sweep metrics",
+)
+async def worker_status(request: Request) -> dict[str, Any]:
+    """Return operational status of the background workspace threat correlation worker."""
+    worker = getattr(request.app.state, "sweep_worker", None)
+    if worker is None:
+        return {
+            "enabled": False,
+            "running": False,
+            "interval_seconds": 300,
+            "sweeps_completed": 0,
+            "last_sweep_at": None,
+            "last_workspaces_scanned": 0,
+            "last_incidents_created": 0,
+            "last_incidents_updated": 0,
+            "last_error": None,
+        }
+    return worker.stats.to_dict()

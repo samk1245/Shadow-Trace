@@ -55,6 +55,15 @@ class IncidentUpdateRequest(BaseModel):
     recommendations: list[str] | None = Field(default=None, max_length=12)
 
 
+class IncidentLinkIocsRequest(BaseModel):
+    indicator_ids: list[uuid.UUID] = Field(min_length=1, max_length=30)
+    link_reason: str = Field(
+        default="Manually linked during triage",
+        min_length=2,
+        max_length=255,
+    )
+
+
 class IncidentListResponse(BaseModel):
     items: list[SecurityIncidentItem]
     pagination: PaginationMeta

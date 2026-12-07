@@ -202,3 +202,32 @@ export interface AssistantChatResponse {
   recommended_steps: string[];
   created_at: string;
 }
+
+export interface ThreatLookupMatch {
+  module: "ioc" | "incident" | "url" | "file" | "email" | "login";
+  record_id: string;
+  title: string;
+  subtitle: string;
+  severity_or_verdict: string;
+  timestamp: string;
+}
+
+export interface ThreatLookupResponse {
+  query: string;
+  total_matches: number;
+  matches_by_module: Record<string, number>;
+  matches: ThreatLookupMatch[];
+}
+
+export interface ThreatBulkImportResponse {
+  imported_count: number;
+  skipped_count: number;
+  skipped_values: string[];
+  indicators: ThreatIndicatorItem[];
+}
+
+export interface AssistantGroundingTarget {
+  contextType: "workspace" | "url" | "file" | "email" | "login" | "incident";
+  contextId?: string;
+  nonce: number;
+}

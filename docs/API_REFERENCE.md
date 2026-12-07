@@ -23,6 +23,7 @@ Every error returns the standardized JSON envelope:
 - `GET /api/ready` — Database and Redis readiness probe (`200` ready / `503` degraded).
 - `GET /api/system/architecture` — Active security controls and module operational status.
 - `GET /api/system/ml-models` — Active status, feature count, and benchmark metrics for URL XGBoost and Login Isolation Forest models.
+- `GET /api/system/workers` — Operational lifecycle and sweep telemetry for the background workspace correlation worker.
 
 ## Authentication & Sessions (`/api/auth`)
 - `POST /api/auth/register` — Register user (Argon2id hash) + create initial workspace (`owner`).
@@ -44,6 +45,7 @@ Role hierarchy: `viewer (1) < analyst (2) < admin (3) < owner (4)`.
 ## Threat Analysis Engines (`/api/analyze`)
 Submissions require `analyst+`; history/detail reads allow `viewer+`.
 - `POST /api/analyze/url` — Lexical analysis, SSRF-safe redirect inspection, RDAP age, external threat intel, XGBoost inference, IOC upsert, and correlation.
+- `POST /api/analyze/url/batch` — Batch inspect up to 20 deduplicated URLs safely with per-item error isolation and aggregated verdict counts.
 - `GET /api/analyze/url/history` & `GET /api/analyze/url/{analysis_id}`
 - `POST /api/analyze/file` — Multipart zero-execution static inspection (magic bytes, SHA-256/MD5, entropy, macros/scripts/archives, hash intel).
 - `GET /api/analyze/file/history` & `GET /api/analyze/file/{analysis_id}`
@@ -57,16 +59,20 @@ Submissions require `analyst+`; history/detail reads allow `viewer+`.
 ## Dashboard, IOCs & Correlation (`/api/dashboard`, `/api/threats`)
 - `GET /api/dashboard/overview` — Real-time Security Posture Score (`0–100`), scan totals, 14-day activity trends, severity distribution, recent incidents/IOCs, ML model telemetry.
 - `GET /api/threats` — Search/filter/paginate IOCs (`q`, `ioc_type`, `severity`, `source`, `confirmed_only`, `date_from`, `date_to`).
+- `GET /api/threats/lookup` — Cross-module pivot search across IOCs, URLs, Files, Emails, Login Events, and Security Incidents.
 - `POST /api/threats` (`analyst+`) — Create or merge a manual IOC.
+- `POST /api/threats/import` (`analyst+`) — Bulk import mixed IOC lines or structured items with automatic type inference (`ip`, `domain`, `url`, `email`, `sha256`).
 - `PATCH /api/threats/{indicator_id}` (`analyst+`) — Update severity, tags, notes, or confirmation flag.
 - `DELETE /api/threats/{indicator_id}` (`admin+`) — Remove IOC.
 - `GET /api/threats/export?format=csv|json` — Audit-logged IOC export with CSV formula neutralization.
-- `GET /api/threats/graph` — Workspace-incident-module-IOC node/edge topology for 3D visualization.
+- `GET /api/threats/graph` — Workspace-incident-module-IOC node/edge topology for 3D/2D visualization.
 - `POST /api/threats/correlate` (`analyst+`) — Trigger Threat Correlation Engine across workspace records.
 
 ## Incidents, PDF Reports, Notifications & AI Assistant
 - `GET /api/incidents` / `POST /api/incidents` (`analyst+`) / `GET /api/incidents/{id}` / `PATCH /api/incidents/{id}` (`analyst+`).
+- `POST /api/incidents/{id}/iocs` (`analyst+`) / `DELETE /api/incidents/{id}/iocs/{indicator_id}` (`analyst+`) — Link or unlink workspace IOCs during incident triage.
 - `GET /api/reports` — List workspace incidents ready for PDF generation.
+- `GET /api/reports/workspace/pdf` — Download sanitized Executive Workspace Security Posture PDF brief (audit-logged).
 - `GET /api/reports/{incident_id}/pdf` — Download sanitized ReportLab PDF investigation brief (audit-logged).
 - `GET /api/notifications` / `PATCH /api/notifications/{id}/read` / `POST /api/notifications/read-all`.
-- `POST /api/assistant/chat` — Grounded AI Security Assistant (`workspace`, `url`, `file`, `email`, or `incident` context) using external LLM when configured or deterministic local rule engine fallback.
+- `POST /api/assistant/chat` — Grounded AI Security Assistant (`workspace`, `url`, `file`, `email`, `login`, or `incident` context) using external LLM when configured or deterministic local rule engine fallback.

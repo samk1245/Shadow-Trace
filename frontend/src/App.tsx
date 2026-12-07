@@ -19,6 +19,7 @@ import {
   tokenStorage,
 } from "./lib/api";
 import type { AuthResponse, UserMeResponse } from "./types/auth";
+import type { AssistantGroundingTarget } from "./types/intelligence";
 import { NAV_SECTIONS, type NavSectionId } from "./types/navigation";
 import type {
   ArchitectureStatusResponse,
@@ -30,6 +31,12 @@ export function App() {
   const [activeSection, setActiveSection] = useState<NavSectionId>("overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [assistantTarget, setAssistantTarget] = useState<AssistantGroundingTarget | null>(null);
+  const [urlPrefill, setUrlPrefill] = useState<{ url: string; nonce: number } | null>(null);
+  const [threatLookupPrefill, setThreatLookupPrefill] = useState<{
+    query: string;
+    nonce: number;
+  } | null>(null);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [readiness, setReadiness] = useState<ReadinessResponse | null>(null);
@@ -143,6 +150,24 @@ export function App() {
     await Promise.all([loadSystemStatus(), restoreSession()]);
   }, [loadSystemStatus, restoreSession]);
 
+  const handleOpenAssistant = useCallback(
+    (contextType: AssistantGroundingTarget["contextType"], contextId?: string) => {
+      setAssistantTarget({ contextType, contextId, nonce: Date.now() });
+      setActiveSection("ai-assistant");
+    },
+    [],
+  );
+
+  const handlePivotToUrlLab = useCallback((url: string) => {
+    setUrlPrefill({ url, nonce: Date.now() });
+    setActiveSection("url-analyzer");
+  }, []);
+
+  const handlePivotToThreatLookup = useCallback((query: string) => {
+    setThreatLookupPrefill({ query, nonce: Date.now() });
+    setActiveSection("threat-intelligence");
+  }, []);
+
   if (isRestoringSession) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#080a0e] text-sm text-slate-300">
@@ -213,21 +238,45 @@ export function App() {
               error={systemError}
               onRetry={() => void loadSystemStatus()}
               onNavigateModule={setActiveSection}
+              onPivotThreatLookup={handlePivotToThreatLookup}
             />
           ) : activeSection === "url-analyzer" ? (
-            <UrlAnalyzerWorkspace activeRole={sessionState.active_role} />
+            <UrlAnalyzerWorkspace
+              activeRole={sessionState.active_role}
+              prefillUrl={urlPrefill}
+              onAskAi={(id) => handleOpenAssistant("url", id)}
+              onLookupDomain={handlePivotToThreatLookup}
+            />
           ) : activeSection === "file-analyzer" ? (
-            <FileAnalyzerWorkspace activeRole={sessionState.active_role} />
+            <FileAnalyzerWorkspace
+              activeRole={sessionState.active_role}
+              onAskAi={(id) => handleOpenAssistant("file", id)}
+              onLookupHash={handlePivotToThreatLookup}
+            />
           ) : activeSection === "email-intelligence" ? (
-            <EmailIntelligenceWorkspace activeRole={sessionState.active_role} />
+            <EmailIntelligenceWorkspace
+              activeRole={sessionState.active_role}
+              onAskAi={(id) => handleOpenAssistant("email", id)}
+              onInspectUrl={handlePivotToUrlLab}
+            />
           ) : activeSection === "login-monitoring" ? (
-            <LoginMonitoringWorkspace activeRole={sessionState.active_role} />
+            <LoginMonitoringWorkspace
+              activeRole={sessionState.active_role}
+              onAskAi={(batchId) => handleOpenAssistant("login", batchId)}
+              onLookupIp={handlePivotToThreatLookup}
+            />
           ) : activeSection === "threat-intelligence" ? (
-            <ThreatIntelligenceWorkspace activeRole={sessionState.active_role} />
+            <ThreatIntelligenceWorkspace
+              activeRole={sessionState.active_role}
+              prefillLookup={threatLookupPrefill}
+            />
           ) : activeSection === "ai-assistant" ? (
-            <AiAssistantWorkspace />
+            <AiAssistantWorkspace initialContext={assistantTarget} />
           ) : activeSection === "incident-reports" ? (
-            <IncidentReportsWorkspace activeRole={sessionState.active_role} />
+            <IncidentReportsWorkspace
+              activeRole={sessionState.active_role}
+              onAskAi={(id) => handleOpenAssistant("incident", id)}
+            />
           ) : (
             <SettingsWorkspace
               activeRole={sessionState.active_role}

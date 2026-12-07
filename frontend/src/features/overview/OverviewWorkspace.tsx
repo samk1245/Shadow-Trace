@@ -4,9 +4,11 @@ import {
   Brain,
   CheckCircle2,
   Database,
+  Download,
   Layers,
   Lock,
   Radar,
+  Search,
   Server,
   ShieldAlert,
   ShieldCheck,
@@ -26,7 +28,7 @@ import {
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
 import { StatusBanner } from "../../components/ui/StatusBanner";
-import { dashboardApi } from "../../lib/api";
+import { dashboardApi, reportsApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import type { RoleName, UserSummary, WorkspaceSummary } from "../../types/auth";
 import type { DashboardOverviewResponse } from "../../types/intelligence";
@@ -48,6 +50,7 @@ interface OverviewWorkspaceProps {
   error: string | null;
   onRetry: () => void;
   onNavigateModule: (sectionId: NavSectionId) => void;
+  onPivotThreatLookup?: (query: string) => void;
 }
 
 export function OverviewWorkspace({
@@ -61,9 +64,11 @@ export function OverviewWorkspace({
   error,
   onRetry,
   onNavigateModule,
+  onPivotThreatLookup,
 }: OverviewWorkspaceProps) {
   const [overview, setOverview] = useState<DashboardOverviewResponse | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const validNavIds = new Set<string>([
     "overview",
@@ -189,7 +194,7 @@ export function OverviewWorkspace({
               >
                 {postureGrade}
               </Badge>
-              <div>
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => onNavigateModule("threat-intelligence")}
@@ -197,6 +202,31 @@ export function OverviewWorkspace({
                 >
                   <ShieldCheck className="h-3 w-3" />
                   <span>Inspect IOCs</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingPdf}
+                  onClick={() => {
+                    setExportingPdf(true);
+                    void reportsApi
+                      .downloadWorkspacePdf()
+                      .then((blob) => {
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "shadowtrace-workspace-posture.pdf";
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        URL.revokeObjectURL(url);
+                      })
+                      .catch(() => {})
+                      .finally(() => setExportingPdf(false));
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300 hover:text-emerald-200 disabled:opacity-50"
+                >
+                  <Download className="h-3 w-3" />
+                  <span>{exportingPdf ? "Exporting..." : "Executive PDF"}</span>
                 </button>
               </div>
             </div>
@@ -351,6 +381,99 @@ export function OverviewWorkspace({
                 </Badge>
               </div>
             </div>
+          </Card>
+        </div>
+      ) : null}
+
+      {/* Recent Correlated Incidents & Threat Indicators */}
+      {overview && (overview.recent_incidents.length > 0 || overview.recent_iocs.length > 0) ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <div className="flex items-center justify-between">
+              <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                Recent Correlated Incidents
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigateModule("incident-reports")}
+                className="text-[11px] font-medium text-sky-300 hover:underline"
+              >
+                Triage All
+              </button>
+            </div>
+            {overview.recent_incidents.length === 0 ? (
+              <p className="mt-3 text-xs text-slate-400">No active incidents recorded yet.</p>
+            ) : (
+              <div className="mt-3 space-y-2">
+                {overview.recent_incidents.map((inc) => (
+                  <div
+                    key={inc.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-[#06070a] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-200">{inc.title}</p>
+                      <p className="font-mono text-[10px] text-slate-400">
+                        Risk {inc.risk_score}/100 · {inc.status}
+                      </p>
+                    </div>
+                    <Badge tone={inc.severity === "critical" || inc.severity === "high" ? "red" : "amber"}>
+                      {inc.severity}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card>
+            <div className="flex items-center justify-between">
+              <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                Recent Threat Indicators (IOCs)
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigateModule("threat-intelligence")}
+                className="text-[11px] font-medium text-emerald-300 hover:underline"
+              >
+                Open Registry
+              </button>
+            </div>
+            {overview.recent_iocs.length === 0 ? (
+              <p className="mt-3 text-xs text-slate-400">No threat indicators recorded yet.</p>
+            ) : (
+              <div className="mt-3 space-y-2">
+                {overview.recent_iocs.map((ioc) => (
+                  <div
+                    key={ioc.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-[#06070a] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-slate-200">
+                        [{ioc.ioc_type.toUpperCase()}] {ioc.ioc_value}
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        {ioc.category} · {ioc.source}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Badge tone={ioc.severity === "critical" || ioc.severity === "high" ? "red" : "amber"}>
+                        {ioc.severity}
+                      </Badge>
+                      {onPivotThreatLookup ? (
+                        <button
+                          type="button"
+                          onClick={() => onPivotThreatLookup(ioc.ioc_value)}
+                          title="Pivot across workspace"
+                          className="rounded-lg border border-slate-800 p-1 text-sky-300 hover:border-sky-500/40"
+                        >
+                          <Search className="h-3 w-3" />
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
         </div>
       ) : null}

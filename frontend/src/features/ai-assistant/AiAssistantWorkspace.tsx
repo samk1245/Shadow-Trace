@@ -1,4 +1,4 @@
-import { Bot, Send, ShieldCheck, Sparkles } from "lucide-react";
+import { Bot, Check, Copy, RotateCcw, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
@@ -9,14 +9,20 @@ import {
   emailAnalyzerApi,
   fileAnalyzerApi,
   incidentsApi,
+  loginAnalyzerApi,
   urlAnalyzerApi,
 } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import type {
   AssistantChatResponse,
   AssistantCitation,
+  AssistantGroundingTarget,
   AssistantHistoryTurn,
 } from "../../types/intelligence";
+
+interface AiAssistantWorkspaceProps {
+  initialContext?: AssistantGroundingTarget | null;
+}
 
 interface ContextOption {
   id: string;
@@ -39,59 +45,73 @@ const SUGGESTED_PROMPTS = [
   "What immediate remediation steps should I take for phishing or login anomalies?",
 ];
 
-export function AiAssistantWorkspace() {
+export function AiAssistantWorkspace({ initialContext }: AiAssistantWorkspaceProps) {
   const [contextType, setContextType] = useState<
-    "workspace" | "url" | "file" | "email" | "incident"
+    "workspace" | "url" | "file" | "email" | "login" | "incident"
   >("workspace");
   const [contextId, setContextId] = useState<string>("");
   const [optionsByType, setOptionsByType] = useState<Record<string, ContextOption[]>>({
     url: [],
     file: [],
     email: [],
+    login: [],
     incident: [],
   });
 
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatEntry[]>([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "I am ShadowTrace AI Security Assistant. Select your workspace or a specific persisted scan/incident to ask grounded questions about risk scores, IOC evidence, and defensive remediation.",
+        "I am ShadowTrace AI Security Assistant. Select your workspace or a specific persisted scan/incident/login batch to ask grounded questions about risk scores, IOC evidence, and defensive remediation.",
       mode: "deterministic_fallback",
       model: "shadowtrace-rule-engine-v1",
     },
   ]);
 
   useEffect(() => {
+    if (initialContext) {
+      setContextType(initialContext.contextType);
+      setContextId(initialContext.contextId ?? "");
+    }
+  }, [initialContext]);
+
+  useEffect(() => {
     let active = true;
     async function loadRecentEntities() {
       try {
-        const [urls, files, emails, incs] = await Promise.all([
+        const [urls, files, emails, logins, incs] = await Promise.all([
           urlAnalyzerApi.getHistory({ page: 1, pageSize: 10 }),
           fileAnalyzerApi.getHistory({ page: 1, pageSize: 10 }),
           emailAnalyzerApi.getHistory({ page: 1, pageSize: 10 }),
+          loginAnalyzerApi.getBatches(10).catch(() => ({ batches: [] })),
           incidentsApi.list({ page: 1, pageSize: 10 }),
         ]);
         if (!active) {
           return;
         }
         setOptionsByType({
-          url: urls.items.map((u) => ({
+          url: (urls?.items ?? []).map((u) => ({
             id: u.id,
             label: `${u.registered_domain} (${u.classification} ${u.risk_score}/100)`,
           })),
-          file: files.items.map((f) => ({
+          file: (files?.items ?? []).map((f) => ({
             id: f.id,
             label: `${f.sanitized_filename} (${f.classification} ${f.risk_score}/100)`,
           })),
-          email: emails.items.map((e) => ({
+          email: (emails?.items ?? []).map((e) => ({
             id: e.id,
             label: `${e.subject ?? e.sender_email ?? "Email"} (${e.classification} ${e.risk_score}/100)`,
           })),
-          incident: incs.items.map((i) => ({
+          login: (logins?.batches ?? []).map((b) => ({
+            id: b.import_batch_id,
+            label: `Batch ${b.import_batch_id.slice(0, 8)} (${b.anomalous_events}/${b.total_events} anomalous)`,
+          })),
+          incident: (incs?.items ?? []).map((i) => ({
             id: i.id,
             label: `${i.title} (${i.severity.toUpperCase()})`,
           })),
@@ -190,6 +210,7 @@ export function AiAssistantWorkspace() {
                   | "url"
                   | "file"
                   | "email"
+                  | "login"
                   | "incident";
                 setContextType(nextType);
                 setContextId(optionsByType[nextType]?.[0]?.id ?? "");
@@ -201,7 +222,20 @@ export function AiAssistantWorkspace() {
               <option value="url">URL Analysis</option>
               <option value="file">File Analysis</option>
               <option value="email">Email Analysis</option>
+              <option value="login">Login Batch</option>
             </select>
+
+            <button
+              type="button"
+              onClick={() =>
+                setMessages((prev) => prev.slice(0, 1))
+              }
+              title="Reset conversation"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-[#06070a] px-2.5 py-2 text-slate-300 hover:border-slate-700"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Clear</span>
+            </button>
 
             {activeOptions.length > 0 ? (
               <select
@@ -261,14 +295,46 @@ export function AiAssistantWorkspace() {
                   )}
                   <span>{msg.role === "assistant" ? "ShadowTrace Assistant" : "You"}</span>
                 </div>
-                {msg.mode ? (
-                  <Badge tone={msg.mode === "llm" ? "emerald" : "blue"}>
-                    {msg.mode === "llm" ? `LLM · ${msg.model}` : "Rule Engine Fallback"}
-                  </Badge>
-                ) : null}
+                <div className="flex items-center gap-1.5">
+                  {msg.mode ? (
+                    <Badge tone={msg.mode === "llm" ? "emerald" : "blue"}>
+                      {msg.mode === "llm" ? `LLM · ${msg.model}` : "Rule Engine Fallback"}
+                    </Badge>
+                  ) : null}
+                  {msg.role === "assistant" && msg.id !== "welcome" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(msg.content).catch(() => {});
+                        setCopiedId(msg.id);
+                        window.setTimeout(() => setCopiedId(null), 1500);
+                      }}
+                      className="rounded-lg border border-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:border-slate-700"
+                    >
+                      {copiedId === msg.id ? (
+                        <Check className="inline h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="inline h-3 w-3" />
+                      )}
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+
+              {msg.recommendedSteps && msg.recommendedSteps.length > 0 ? (
+                <div className="mt-3 space-y-1 border-t border-slate-800/80 pt-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                    Recommended Remediation
+                  </p>
+                  <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-slate-300">
+                    {msg.recommendedSteps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
 
               {msg.citations && msg.citations.length > 0 ? (
                 <div className="mt-3 space-y-1.5 border-t border-slate-800/80 pt-3">

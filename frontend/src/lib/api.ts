@@ -32,9 +32,11 @@ import type {
   ReportListResponse,
   SecurityIncidentDetail,
   SeverityLevel,
+  ThreatBulkImportResponse,
   ThreatGraphResponse,
   ThreatIndicatorItem,
   ThreatIndicatorListResponse,
+  ThreatLookupResponse,
 } from "../types/intelligence";
 import type {
   ArchitectureStatusResponse,
@@ -45,6 +47,7 @@ import type {
   ThreatClassification,
   UrlAnalysisListResponse,
   UrlAnalysisResponse,
+  UrlBatchAnalyzeResponse,
 } from "../types/urlAnalysis";
 
 const API_BASE_URL =
@@ -304,6 +307,14 @@ export const systemApi = {
   getReadiness: () => requestJson<ReadinessResponse>("/ready"),
   getArchitecture: () => requestJson<ArchitectureStatusResponse>("/system/architecture"),
   getMlModels: () => requestJson<MlModelsTelemetryResponse>("/system/ml-models"),
+  getWorkers: () =>
+    requestJson<{
+      enabled: boolean;
+      running: boolean;
+      interval_seconds: number;
+      sweeps_completed: number;
+      last_sweep_at: string | null;
+    }>("/system/workers"),
 };
 
 export const authApi = {
@@ -450,6 +461,14 @@ export const urlAnalyzerApi = {
       method: "POST",
       auth: true,
       timeoutMs: 12000,
+      body: payload,
+    }),
+
+  analyzeBatch: (payload: { urls: string[]; inspect_network?: boolean }) =>
+    requestJson<UrlBatchAnalyzeResponse>("/analyze/url/batch", {
+      method: "POST",
+      auth: true,
+      timeoutMs: 30000,
       body: payload,
     }),
 
@@ -703,6 +722,26 @@ export const threatsApi = {
       method: "POST",
       auth: true,
     }),
+
+  lookup: (query: string, limitPerModule = 10) =>
+    requestJson<ThreatLookupResponse>(
+      `/threats/lookup?q=${encodeURIComponent(query)}&limit_per_module=${limitPerModule}`,
+      { auth: true },
+    ),
+
+  importBulk: (payload: {
+    raw_lines?: string;
+    default_category?: string;
+    default_severity?: SeverityLevel;
+    is_confirmed_malicious?: boolean;
+    tags?: string[];
+    run_correlation?: boolean;
+  }) =>
+    requestJson<ThreatBulkImportResponse>("/threats/import", {
+      method: "POST",
+      auth: true,
+      body: payload,
+    }),
 };
 
 export const incidentsApi = {
@@ -756,11 +795,28 @@ export const incidentsApi = {
       auth: true,
       body: payload,
     }),
+
+  linkIocs: (incidentId: string, indicatorIds: string[], linkReason?: string) =>
+    requestJson<SecurityIncidentDetail>(`/incidents/${incidentId}/iocs`, {
+      method: "POST",
+      auth: true,
+      body: {
+        indicator_ids: indicatorIds,
+        link_reason: linkReason || "Manually linked during triage",
+      },
+    }),
+
+  unlinkIoc: (incidentId: string, indicatorId: string) =>
+    requestJson<SecurityIncidentDetail>(`/incidents/${incidentId}/iocs/${indicatorId}`, {
+      method: "DELETE",
+      auth: true,
+    }),
 };
 
 export const reportsApi = {
   list: () => requestJson<ReportListResponse>("/reports", { auth: true }),
   downloadPdf: (incidentId: string) => requestBlob(`/reports/${incidentId}/pdf`),
+  downloadWorkspacePdf: () => requestBlob("/reports/workspace/pdf"),
 };
 
 export const notificationsApi = {

@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
   Download,
+  FileUp,
   GitMerge,
   Plus,
   Radar,
@@ -18,11 +19,13 @@ import type {
   SeverityLevel,
   ThreatGraphResponse,
   ThreatIndicatorItem,
+  ThreatLookupResponse,
 } from "../../types/intelligence";
 import { ThreatGraphCanvas } from "./ThreatGraphCanvas";
 
 interface ThreatIntelligenceWorkspaceProps {
   activeRole: RoleName;
+  prefillLookup?: { query: string; nonce: number } | null;
 }
 
 const SEVERITY_TONE: Record<SeverityLevel, "neutral" | "amber" | "red"> = {
@@ -43,7 +46,10 @@ function triggerDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ThreatIntelligenceWorkspace({ activeRole }: ThreatIntelligenceWorkspaceProps) {
+export function ThreatIntelligenceWorkspace({
+  activeRole,
+  prefillLookup,
+}: ThreatIntelligenceWorkspaceProps) {
   const [items, setItems] = useState<ThreatIndicatorItem[]>([]);
   const [graph, setGraph] = useState<ThreatGraphResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -68,6 +74,18 @@ export function ThreatIntelligenceWorkspace({ activeRole }: ThreatIntelligenceWo
   const [newNotes, setNewNotes] = useState("");
   const [newConfirmed, setNewConfirmed] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+
+  // Bulk Import panel state
+  const [showImportForm, setShowImportForm] = useState(false);
+  const [bulkLines, setBulkLines] = useState("");
+  const [bulkSeverity, setBulkSeverity] = useState<SeverityLevel>("high");
+  const [bulkCategory, setBulkCategory] = useState("imported_intel");
+  const [bulkConfirmed, setBulkConfirmed] = useState(false);
+
+  // Cross-Module Pivot Lookup state
+  const [lookupInput, setLookupInput] = useState("");
+  const [lookupResult, setLookupResult] = useState<ThreatLookupResponse | null>(null);
+  const [lookupBusy, setLookupBusy] = useState(false);
 
   const canWrite = activeRole !== "viewer";
   const canDelete = activeRole === "owner" || activeRole === "admin";
@@ -101,6 +119,30 @@ export function ThreatIntelligenceWorkspace({ activeRole }: ThreatIntelligenceWo
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const runLookup = useCallback(async (target: string) => {
+    const trimmed = target.trim();
+    if (trimmed.length < 2) {
+      return;
+    }
+    setLookupInput(trimmed);
+    setLookupBusy(true);
+    setError(null);
+    try {
+      const res = await threatsApi.lookup(trimmed, 10);
+      setLookupResult(res);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Threat pivot lookup failed.");
+    } finally {
+      setLookupBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (prefillLookup?.query) {
+      void runLookup(prefillLookup.query);
+    }
+  }, [prefillLookup, runLookup]);
 
   async function handleCorrelate() {
     if (!canWrite) {
@@ -181,6 +223,48 @@ export function ThreatIntelligenceWorkspace({ activeRole }: ThreatIntelligenceWo
     }
   }
 
+  async function handleSeverityChange(item: ThreatIndicatorItem, nextSeverity: SeverityLevel) {
+    if (!canWrite || item.severity === nextSeverity) {
+      return;
+    }
+    try {
+      await threatsApi.update(item.id, { severity: nextSeverity });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update severity.");
+    }
+  }
+
+  async function handleBulkImport(event: FormEvent) {
+    event.preventDefault();
+    if (!canWrite || !bulkLines.trim()) {
+      return;
+    }
+    setBusyAction(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await threatsApi.importBulk({
+        raw_lines: bulkLines,
+        default_category: bulkCategory.trim() || "imported_intel",
+        default_severity: bulkSeverity,
+        is_confirmed_malicious: bulkConfirmed,
+        tags: ["imported"],
+        run_correlation: true,
+      });
+      setBulkLines("");
+      setShowImportForm(false);
+      setNotice(
+        `Bulk import complete: ${res.imported_count} indicator(s) ingested (${res.skipped_count} invalid skipped).`,
+      );
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Bulk IOC import failed.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
   async function handleExport(format: "csv" | "json") {
     try {
       const blob = await threatsApi.exportBlob({
@@ -228,11 +312,25 @@ export function ThreatIntelligenceWorkspace({ activeRole }: ThreatIntelligenceWo
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowAddForm((prev) => !prev)}
+                  onClick={() => {
+                    setShowAddForm((prev) => !prev);
+                    setShowImportForm(false);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Add IOC</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowImportForm((prev) => !prev);
+                    setShowAddForm(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                >
+                  <FileUp className="h-3.5 w-3.5" />
+                  <span>Bulk Import</span>
                 </button>
               </>
             ) : null}
@@ -338,10 +436,158 @@ export function ThreatIntelligenceWorkspace({ activeRole }: ThreatIntelligenceWo
             </div>
           </form>
         ) : null}
+
+        {showImportForm && canWrite ? (
+          <form
+            onSubmit={(e) => void handleBulkImport(e)}
+            className="mt-5 space-y-3 rounded-2xl border border-slate-800 bg-[#06070a] p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-200">
+                Bulk Import Mixed IOCs (Auto-classifies IP, Domain, URL, Email, SHA-256)
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setBulkLines(
+                    "185.220.101.45\nevil-relay.tk\nhttps://login.verify-account.tk/auth\nalerts@mail-verify-portal.tk",
+                  )
+                }
+                className="rounded-lg border border-slate-800 px-2.5 py-1 font-mono text-[11px] text-sky-300 hover:border-sky-500/40"
+              >
+                Load Sample Feed
+              </button>
+            </div>
+            <textarea
+              rows={4}
+              required
+              value={bulkLines}
+              onChange={(e) => setBulkLines(e.target.value)}
+              placeholder="Paste IPs, domains, URLs, emails, or SHA-256 hashes (one per line or comma-separated)..."
+              className="w-full rounded-xl border border-slate-800 bg-[#0d1017] p-3 font-mono text-xs text-slate-100"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={bulkCategory}
+                  onChange={(e) => setBulkCategory(e.target.value)}
+                  placeholder="Category"
+                  className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-1.5 text-slate-100"
+                />
+                <select
+                  aria-label="Bulk import default severity"
+                  value={bulkSeverity}
+                  onChange={(e) => setBulkSeverity(e.target.value as SeverityLevel)}
+                  className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-1.5 text-slate-100"
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="critical">Critical</option>
+                </select>
+                <label className="inline-flex items-center gap-1.5 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={bulkConfirmed}
+                    onChange={(e) => setBulkConfirmed(e.target.checked)}
+                  />
+                  <span>Confirmed Malicious</span>
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={busyAction || !bulkLines.trim()}
+                className="rounded-xl bg-emerald-500 px-4 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                Import IOCs
+              </button>
+            </div>
+          </form>
+        ) : null}
       </Card>
 
       {notice ? <StatusBanner variant="success" title="Threat Correlation" description={notice} /> : null}
       {error ? <StatusBanner variant="error" title="Threat Intel Notice" description={error} /> : null}
+
+      {/* Cross-Module Investigation Pivot */}
+      <Card>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+              Cross-Module Threat Pivot Lookup
+            </h3>
+            <p className="text-xs text-slate-400">
+              Search any domain, IP, URL, email, or SHA-256 across URL, File, Email, Login, IOC,
+              and Incident telemetry simultaneously.
+            </p>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runLookup(lookupInput);
+            }}
+            className="flex gap-2"
+          >
+            <input
+              type="text"
+              value={lookupInput}
+              onChange={(e) => setLookupInput(e.target.value)}
+              placeholder="e.g. verify-account.tk or 185.220.101.45"
+              aria-label="Cross-module lookup query"
+              className="w-60 rounded-xl border border-slate-800 bg-[#06070a] px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={lookupBusy || lookupInput.trim().length < 2}
+              className="inline-flex items-center gap-1 rounded-xl bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>{lookupBusy ? "Searching..." : "Run Lookup"}</span>
+            </button>
+          </form>
+        </div>
+
+        {lookupResult ? (
+          <div className="mt-4 space-y-2 border-t border-slate-800/80 pt-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-slate-300">
+                Pivot &ldquo;{lookupResult.query}&rdquo; · {lookupResult.total_matches} match(es)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(lookupResult.matches_by_module).map(([mod, cnt]) =>
+                  cnt > 0 ? (
+                    <Badge key={mod} tone="blue">
+                      {mod}: {cnt}
+                    </Badge>
+                  ) : null,
+                )}
+              </div>
+            </div>
+            {lookupResult.matches.length === 0 ? (
+              <p className="text-slate-400">No cross-module sightings found for this query.</p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {lookupResult.matches.slice(0, 8).map((m) => (
+                  <div
+                    key={`${m.module}-${m.record_id}-${m.title}`}
+                    className="rounded-xl border border-slate-800 bg-[#06070a] p-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge tone="emerald">{m.module.toUpperCase()}</Badge>
+                      <Badge tone="amber">{m.severity_or_verdict}</Badge>
+                    </div>
+                    <p className="mt-1 truncate font-mono text-[11px] font-medium text-slate-100">
+                      {m.title}
+                    </p>
+                    <p className="truncate text-[10px] text-slate-400">{m.subtitle}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </Card>
 
       {/* 3D Threat Topology */}
       <Card>
@@ -349,12 +595,12 @@ export function ThreatIntelligenceWorkspace({ activeRole }: ThreatIntelligenceWo
           <div className="flex items-center gap-2">
             <Radar className="h-4 w-4 text-emerald-400" />
             <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
-              Interactive 3D Threat Relationship Topology
+              Interactive 3D & 2D Threat Relationship Topology
             </h3>
           </div>
-          <span className="font-mono text-[11px] text-slate-400">Three.js WebGL</span>
+          <span className="font-mono text-[11px] text-slate-400">Three.js WebGL / SVG</span>
         </div>
-        <ThreatGraphCanvas graph={graph} />
+        <ThreatGraphCanvas graph={graph} onInspectNode={(q) => void runLookup(q)} />
       </Card>
 
       {/* Filter & IOC Table */}
@@ -451,9 +697,25 @@ export function ThreatIntelligenceWorkspace({ activeRole }: ThreatIntelligenceWo
                       {item.ioc_value}
                     </td>
                     <td className="py-2.5 pr-3">
-                      <Badge tone={SEVERITY_TONE[item.severity]}>
-                        {item.severity} · {Math.round(item.confidence * 100)}%
-                      </Badge>
+                      {canWrite ? (
+                        <select
+                          aria-label={`Severity for ${item.ioc_value}`}
+                          value={item.severity}
+                          onChange={(e) =>
+                            void handleSeverityChange(item, e.target.value as SeverityLevel)
+                          }
+                          className="rounded-lg border border-slate-800 bg-[#06070a] px-2 py-0.5 text-[11px] text-slate-200"
+                        >
+                          <option value="low">low ({Math.round(item.confidence * 100)}%)</option>
+                          <option value="medium">medium ({Math.round(item.confidence * 100)}%)</option>
+                          <option value="high">high ({Math.round(item.confidence * 100)}%)</option>
+                          <option value="critical">critical ({Math.round(item.confidence * 100)}%)</option>
+                        </select>
+                      ) : (
+                        <Badge tone={SEVERITY_TONE[item.severity]}>
+                          {item.severity} · {Math.round(item.confidence * 100)}%
+                        </Badge>
+                      )}
                     </td>
                     <td className="py-2.5 pr-3">
                       <Badge tone={item.is_confirmed_malicious ? "red" : "blue"}>
@@ -465,6 +727,14 @@ export function ThreatIntelligenceWorkspace({ activeRole }: ThreatIntelligenceWo
                     </td>
                     <td className="py-2.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void runLookup(item.ioc_value)}
+                          title="Pivot across workspace"
+                          className="rounded-lg border border-slate-800 bg-[#06070a] p-1.5 text-sky-300 hover:border-sky-500/40"
+                        >
+                          <Search className="h-3.5 w-3.5" />
+                        </button>
                         {canWrite ? (
                           <button
                             type="button"

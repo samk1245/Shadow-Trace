@@ -13,12 +13,15 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_current_auth, get_db, require_role
-from app.core.exceptions import ResourceNotFoundError
+from app.core.exceptions import BadRequestError, ResourceNotFoundError
+from app.models.analyses import EmailAnalysis, FileAnalysis, LoginEvent, UrlAnalysis
 from app.models.intelligence import IncidentIndicatorLink, SecurityIncident, ThreatIndicator
 from app.schemas.auth import MessageResponse
 from app.schemas.common import PaginationMeta
 from app.schemas.threat_intel import (
     CorrelationRunResponse,
+    ThreatBulkImportRequest,
+    ThreatBulkImportResponse,
     ThreatGraphEdge,
     ThreatGraphNode,
     ThreatGraphResponse,
@@ -26,11 +29,13 @@ from app.schemas.threat_intel import (
     ThreatIndicatorItem,
     ThreatIndicatorListResponse,
     ThreatIndicatorUpdateRequest,
+    ThreatLookupMatch,
+    ThreatLookupResponse,
 )
 from app.services.audit import record_audit_event
 from app.services.auth_service import ensure_utc
 from app.services.correlation import correlate_workspace_threats
-from app.services.ioc_utils import upsert_threat_indicator
+from app.services.ioc_utils import infer_ioc_type, upsert_threat_indicator
 
 router = APIRouter(prefix="/threats", tags=["Threat Intelligence & IOCs"])
 
@@ -148,6 +153,338 @@ async def list_threat_indicators(
             total_items=total_items,
             total_pages=total_pages,
         ),
+    )
+
+
+@router.get(
+    "/lookup",
+    response_model=ThreatLookupResponse,
+    summary="Cross-module investigation pivot lookup across IOCs, scans, logins, and incidents",
+)
+async def lookup_threat_context(
+    q: str = Query(min_length=2, max_length=512),
+    limit_per_module: int = Query(default=10, ge=1, le=50),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> ThreatLookupResponse:
+    """Search a domain, IP, URL, email, or SHA-256 across every active workspace table."""
+    ws_id = auth.workspace.id
+    cleaned = q.strip()
+    if len(cleaned) < 2:
+        raise BadRequestError("Lookup query must contain at least 2 characters.")
+    needle = f"%{cleaned}%"
+
+    matches: list[ThreatLookupMatch] = []
+    counts: dict[str, int] = {
+        "ioc": 0,
+        "incident": 0,
+        "url": 0,
+        "file": 0,
+        "email": 0,
+        "login": 0,
+    }
+
+    ioc_rows = (
+        await db.scalars(
+            select(ThreatIndicator)
+            .where(
+                ThreatIndicator.workspace_id == ws_id,
+                or_(
+                    ThreatIndicator.ioc_value.ilike(needle),
+                    ThreatIndicator.category.ilike(needle),
+                    ThreatIndicator.notes.ilike(needle),
+                ),
+            )
+            .order_by(ThreatIndicator.last_seen_at.desc())
+            .limit(limit_per_module)
+        )
+    ).all()
+    for row in ioc_rows:
+        counts["ioc"] += 1
+        matches.append(
+            ThreatLookupMatch(
+                module="ioc",
+                record_id=str(row.id),
+                title=f"[{row.ioc_type.upper()}] {row.ioc_value}",
+                subtitle=f"{row.category} · source={row.source}",
+                severity_or_verdict="confirmed" if row.is_confirmed_malicious else row.severity,
+                timestamp=ensure_utc(row.last_seen_at),
+            )
+        )
+
+    inc_rows = (
+        await db.scalars(
+            select(SecurityIncident)
+            .where(
+                SecurityIncident.workspace_id == ws_id,
+                or_(
+                    SecurityIncident.title.ilike(needle),
+                    SecurityIncident.description.ilike(needle),
+                    SecurityIncident.correlation_key.ilike(needle),
+                ),
+            )
+            .order_by(SecurityIncident.created_at.desc())
+            .limit(limit_per_module)
+        )
+    ).all()
+    for row in inc_rows:
+        counts["incident"] += 1
+        matches.append(
+            ThreatLookupMatch(
+                module="incident",
+                record_id=str(row.id),
+                title=row.title,
+                subtitle=f"status={row.status} · risk={row.risk_score}/100",
+                severity_or_verdict=row.severity,
+                timestamp=ensure_utc(row.created_at),
+            )
+        )
+
+    url_rows = (
+        await db.scalars(
+            select(UrlAnalysis)
+            .where(
+                UrlAnalysis.workspace_id == ws_id,
+                or_(
+                    UrlAnalysis.submitted_url.ilike(needle),
+                    UrlAnalysis.normalized_url.ilike(needle),
+                    UrlAnalysis.registered_domain.ilike(needle),
+                ),
+            )
+            .order_by(UrlAnalysis.created_at.desc())
+            .limit(limit_per_module)
+        )
+    ).all()
+    for row in url_rows:
+        counts["url"] += 1
+        matches.append(
+            ThreatLookupMatch(
+                module="url",
+                record_id=str(row.id),
+                title=row.normalized_url[:140],
+                subtitle=f"domain={row.registered_domain} · risk={row.risk_score}/100",
+                severity_or_verdict=row.classification,
+                timestamp=ensure_utc(row.created_at),
+            )
+        )
+
+    file_rows = (
+        await db.scalars(
+            select(FileAnalysis)
+            .where(
+                FileAnalysis.workspace_id == ws_id,
+                or_(
+                    FileAnalysis.sanitized_filename.ilike(needle),
+                    FileAnalysis.sha256_hash.ilike(needle),
+                    FileAnalysis.md5_hash.ilike(needle),
+                ),
+            )
+            .order_by(FileAnalysis.created_at.desc())
+            .limit(limit_per_module)
+        )
+    ).all()
+    for row in file_rows:
+        counts["file"] += 1
+        matches.append(
+            ThreatLookupMatch(
+                module="file",
+                record_id=str(row.id),
+                title=row.sanitized_filename,
+                subtitle=f"SHA-256 {row.sha256_hash[:16]}... · risk={row.risk_score}/100",
+                severity_or_verdict=row.classification,
+                timestamp=ensure_utc(row.created_at),
+            )
+        )
+
+    email_rows = (
+        await db.scalars(
+            select(EmailAnalysis)
+            .where(
+                EmailAnalysis.workspace_id == ws_id,
+                or_(
+                    EmailAnalysis.sender_email.ilike(needle),
+                    EmailAnalysis.reply_to_email.ilike(needle),
+                    EmailAnalysis.subject.ilike(needle),
+                ),
+            )
+            .order_by(EmailAnalysis.created_at.desc())
+            .limit(limit_per_module)
+        )
+    ).all()
+    for row in email_rows:
+        counts["email"] += 1
+        matches.append(
+            ThreatLookupMatch(
+                module="email",
+                record_id=str(row.id),
+                title=row.subject or row.sender_email or "Analyzed Message",
+                subtitle=f"sender={row.sender_email or 'unknown'} · risk={row.risk_score}/100",
+                severity_or_verdict=row.classification,
+                timestamp=ensure_utc(row.created_at),
+            )
+        )
+
+    login_rows = (
+        await db.scalars(
+            select(LoginEvent)
+            .where(
+                LoginEvent.workspace_id == ws_id,
+                or_(
+                    LoginEvent.username.ilike(needle),
+                    LoginEvent.source_ip.ilike(needle),
+                    LoginEvent.city.ilike(needle),
+                ),
+            )
+            .order_by(LoginEvent.event_timestamp.desc())
+            .limit(limit_per_module)
+        )
+    ).all()
+    for row in login_rows:
+        counts["login"] += 1
+        matches.append(
+            ThreatLookupMatch(
+                module="login",
+                record_id=str(row.import_batch_id),
+                title=f"{row.username} @ {row.source_ip}",
+                subtitle=f"status={row.status} · anomaly_score={row.anomaly_score:.2f}",
+                severity_or_verdict="anomalous" if row.is_anomalous else "normal",
+                timestamp=ensure_utc(row.event_timestamp),
+            )
+        )
+
+    matches.sort(key=lambda m: m.timestamp, reverse=True)
+    return ThreatLookupResponse(
+        query=cleaned,
+        total_matches=len(matches),
+        matches_by_module=counts,
+        matches=matches,
+    )
+
+
+@router.post(
+    "/import",
+    response_model=ThreatBulkImportResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Bulk import and auto-classify Threat Indicators into the active workspace",
+)
+async def bulk_import_threat_indicators(
+    payload: ThreatBulkImportRequest,
+    request: Request,
+    auth: AuthContext = Depends(require_role("analyst")),
+    db: AsyncSession = Depends(get_db),
+) -> ThreatBulkImportResponse:
+    """Import mixed IOC feeds (JSON items or newline/comma text) with auto-classification."""
+    parsed_entries: list[tuple[str, str, str, str, list[str], str | None, bool]] = []
+
+    for item in payload.items:
+        val = item.ioc_value.strip()
+        if not val:
+            continue
+        resolved_type = (
+            infer_ioc_type(val) if item.ioc_type == "auto" else item.ioc_type
+        )
+        if resolved_type is None:
+            parsed_entries.append(
+                ("invalid", val, "", "", [], None, False)
+            )
+            continue
+        parsed_entries.append(
+            (
+                resolved_type,
+                val,
+                (item.category or payload.default_category).strip(),
+                item.severity or payload.default_severity,
+                item.tags if item.tags is not None else payload.tags,
+                item.notes.strip() if item.notes else None,
+                payload.is_confirmed_malicious
+                if item.is_confirmed_malicious is None
+                else item.is_confirmed_malicious,
+            )
+        )
+
+    if payload.raw_lines:
+        for line in payload.raw_lines.splitlines():
+            for token in line.replace(";", ",").split(","):
+                val = token.strip()
+                if not val or val.startswith("#"):
+                    continue
+                inferred = infer_ioc_type(val)
+                if inferred is None:
+                    parsed_entries.append(("invalid", val, "", "", [], None, False))
+                    continue
+                parsed_entries.append(
+                    (
+                        inferred,
+                        val,
+                        payload.default_category.strip(),
+                        payload.default_severity,
+                        payload.tags,
+                        None,
+                        payload.is_confirmed_malicious,
+                    )
+                )
+
+    if not parsed_entries:
+        raise BadRequestError("Provide at least one IOC item or raw indicator line to import.")
+
+    imported: list[ThreatIndicator] = []
+    skipped: list[str] = []
+    seen_pairs: set[tuple[str, str]] = set()
+
+    for ioc_type, val, category, severity, tags, notes, confirmed in parsed_entries[:200]:
+        if ioc_type == "invalid":
+            skipped.append(val[:120])
+            continue
+        key = (ioc_type, val)
+        if key in seen_pairs:
+            continue
+        seen_pairs.add(key)
+
+        ind = await upsert_threat_indicator(
+            db,
+            workspace_id=auth.workspace.id,
+            user_id=auth.user.id,
+            ioc_type=ioc_type,
+            ioc_value=val,
+            category=category,
+            severity=severity,
+            confidence=0.92 if confirmed else payload.default_confidence,
+            source="manual_ioc",
+            is_confirmed_malicious=confirmed,
+            tags=[t.strip()[:32] for t in tags if t.strip()],
+            notes=notes,
+        )
+        imported.append(ind)
+
+    if payload.run_correlation and imported:
+        await correlate_workspace_threats(
+            db,
+            workspace_id=auth.workspace.id,
+            actor_user_id=auth.user.id,
+        )
+
+    await record_audit_event(
+        db,
+        action="ioc.bulk_imported",
+        resource_type="threat_indicator",
+        workspace_id=auth.workspace.id,
+        actor_user_id=auth.user.id,
+        status="success",
+        request=request,
+        details={
+            "imported_count": len(imported),
+            "skipped_count": len(skipped),
+        },
+    )
+    await db.commit()
+    for ind in imported:
+        await db.refresh(ind)
+
+    return ThreatBulkImportResponse(
+        imported_count=len(imported),
+        skipped_count=len(skipped),
+        skipped_values=skipped[:25],
+        indicators=[_ioc_to_schema(ind) for ind in imported],
     )
 
 

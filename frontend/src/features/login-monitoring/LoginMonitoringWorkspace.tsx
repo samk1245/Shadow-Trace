@@ -1,4 +1,13 @@
-import { Activity, AlertTriangle, ShieldAlert, ShieldCheck, Upload } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  Bot,
+  Download,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Upload,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar,
@@ -14,11 +23,23 @@ import { Card } from "../../components/ui/Card";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, loginAnalyzerApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
-import type { LoginBatchSummary, LoginLogAnalyzeResponse } from "../../types/analyses";
+import type {
+  LoginBatchSummary,
+  LoginEventResult,
+  LoginLogAnalyzeResponse,
+} from "../../types/analyses";
 import type { RoleName } from "../../types/auth";
 
 interface LoginMonitoringWorkspaceProps {
   activeRole: RoleName;
+  onAskAi?: (batchId: string) => void;
+  onLookupIp?: (ip: string) => void;
+}
+
+function safeCsvCell(value: string | number | null | undefined): string {
+  const raw = value === null || value === undefined ? "" : String(value);
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
 const SAMPLE_ANOMALOUS_CSV = `timestamp,username,source_ip,country_code,city,user_agent,status,failure_reason
@@ -42,7 +63,11 @@ const SAMPLE_BASELINE_CSV = `timestamp,username,source_ip,country_code,city,user
 2026-12-05T13:20:45Z,bob.chen@acme.sec,203.0.113.22,US,San Francisco,Mozilla/5.0 Firefox/131,success,
 2026-12-05T16:10:19Z,alice.morgan@acme.sec,203.0.113.14,US,New York,Mozilla/5.0 Chrome/130,success,`;
 
-export function LoginMonitoringWorkspace({ activeRole }: LoginMonitoringWorkspaceProps) {
+export function LoginMonitoringWorkspace({
+  activeRole,
+  onAskAi,
+  onLookupIp,
+}: LoginMonitoringWorkspaceProps) {
   const csvInputRef = useRef<HTMLInputElement | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,13 +78,21 @@ export function LoginMonitoringWorkspace({ activeRole }: LoginMonitoringWorkspac
   const [anomalousOnly, setAnomalousOnly] = useState(false);
   const [userFilter, setUserFilter] = useState("");
 
+  // Workspace-wide event explorer
+  const [explorerEvents, setExplorerEvents] = useState<LoginEventResult[]>([]);
+  const [explorerUser, setExplorerUser] = useState("");
+  const [explorerAnomOnly, setExplorerAnomOnly] = useState(true);
+  const [explorerPage, setExplorerPage] = useState(1);
+  const [explorerTotalPages, setExplorerTotalPages] = useState(0);
+  const [loadingExplorer, setLoadingExplorer] = useState(true);
+
   const canAnalyze = activeRole !== "viewer";
 
   const loadBatches = useCallback(async () => {
     setLoadingBatches(true);
     try {
       const data = await loginAnalyzerApi.getBatches(15);
-      setBatches(data.batches);
+      setBatches(data?.batches ?? []);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load login batches.");
     } finally {
@@ -67,9 +100,31 @@ export function LoginMonitoringWorkspace({ activeRole }: LoginMonitoringWorkspac
     }
   }, []);
 
+  const loadExplorerEvents = useCallback(async () => {
+    setLoadingExplorer(true);
+    try {
+      const data = await loginAnalyzerApi.getEvents({
+        page: explorerPage,
+        pageSize: 10,
+        anomalousOnly: explorerAnomOnly,
+        username: explorerUser,
+      });
+      setExplorerEvents(data?.items ?? []);
+      setExplorerTotalPages(data?.pagination?.total_pages ?? 0);
+    } catch {
+      setExplorerEvents([]);
+    } finally {
+      setLoadingExplorer(false);
+    }
+  }, [explorerAnomOnly, explorerPage, explorerUser]);
+
   useEffect(() => {
     void loadBatches();
   }, [loadBatches]);
+
+  useEffect(() => {
+    void loadExplorerEvents();
+  }, [loadExplorerEvents]);
 
   async function handleAnalyzeCsv(file: File) {
     if (!canAnalyze) {
@@ -80,12 +135,51 @@ export function LoginMonitoringWorkspace({ activeRole }: LoginMonitoringWorkspac
     try {
       const res = await loginAnalyzerApi.analyzeCsv(file);
       setBatchResult(res);
-      await loadBatches();
+      await Promise.all([loadBatches(), loadExplorerEvents()]);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Login CSV analysis failed.");
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleExportBatchCsv() {
+    if (!batchResult) {
+      return;
+    }
+    const header = [
+      "timestamp",
+      "username",
+      "source_ip",
+      "country_code",
+      "city",
+      "status",
+      "anomaly_score",
+      "is_anomalous",
+      "reasons",
+    ].join(",");
+    const rows = filteredEvents.map((ev) =>
+      [
+        safeCsvCell(ev.event_timestamp),
+        safeCsvCell(ev.username),
+        safeCsvCell(ev.source_ip),
+        safeCsvCell(ev.country_code),
+        safeCsvCell(ev.city),
+        safeCsvCell(ev.status),
+        safeCsvCell(ev.anomaly_score.toFixed(4)),
+        safeCsvCell(ev.is_anomalous ? "true" : "false"),
+        safeCsvCell(ev.anomaly_reasons.join("; ")),
+      ].join(","),
+    );
+    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `shadowtrace-login-batch-${batchResult.batch.import_batch_id.slice(0, 8)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   }
 
   async function handleOpenBatch(batchId: string) {
@@ -296,6 +390,35 @@ export function LoginMonitoringWorkspace({ activeRole }: LoginMonitoringWorkspac
           </div>
 
           <Card elevated>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="blue">Batch {batchResult.batch.import_batch_id.slice(0, 8)}</Badge>
+                <Badge tone={batchResult.batch.anomalous_events > 0 ? "red" : "emerald"}>
+                  {batchResult.batch.anomalous_events} anomalous
+                </Badge>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {onAskAi ? (
+                  <button
+                    type="button"
+                    onClick={() => onAskAi(batchResult.batch.import_batch_id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                  >
+                    <Bot className="h-3 w-3" />
+                    <span>Ask AI</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={handleExportBatchCsv}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-emerald-500/40"
+                >
+                  <Download className="h-3 w-3" />
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
+
             <div className="grid gap-4 md:grid-cols-2">
               <div className="rounded-xl border border-slate-800/80 bg-[#06070a] p-3.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -392,8 +515,22 @@ export function LoginMonitoringWorkspace({ activeRole }: LoginMonitoringWorkspac
                       </td>
                       <td className="py-2.5 pr-3 font-mono text-slate-200">{ev.username}</td>
                       <td className="py-2.5 pr-3 font-mono text-slate-300">
-                        {ev.source_ip}
-                        {ev.country_code ? ` (${ev.country_code})` : ""}
+                        <div className="inline-flex items-center gap-1.5">
+                          <span>
+                            {ev.source_ip}
+                            {ev.country_code ? ` (${ev.country_code})` : ""}
+                          </span>
+                          {onLookupIp ? (
+                            <button
+                              type="button"
+                              onClick={() => onLookupIp(ev.source_ip)}
+                              title="Pivot IP in Threat Intel"
+                              className="rounded border border-slate-800 p-0.5 text-sky-300 hover:border-sky-500/40"
+                            >
+                              <Search className="h-3 w-3" />
+                            </button>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="py-2.5 pr-3">
                         <Badge tone={ev.status === "success" ? "emerald" : "amber"}>
@@ -465,18 +602,148 @@ export function LoginMonitoringWorkspace({ activeRole }: LoginMonitoringWorkspac
                       {b.max_anomaly_score.toFixed(2)}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenBatch(b.import_batch_id)}
-                    className="self-start rounded-lg border border-slate-800 bg-[#06070a] px-3 py-1.5 text-xs font-medium text-sky-300 hover:border-sky-500/40 sm:self-center"
-                  >
-                    View Batch
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {onAskAi ? (
+                      <button
+                        type="button"
+                        onClick={() => onAskAi(b.import_batch_id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/20"
+                      >
+                        <Bot className="h-3 w-3" />
+                        <span>Ask AI</span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenBatch(b.import_batch_id)}
+                      className="self-start rounded-lg border border-slate-800 bg-[#06070a] px-3 py-1.5 text-xs font-medium text-sky-300 hover:border-sky-500/40 sm:self-center"
+                    >
+                      View Batch
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </div>
+      </Card>
+
+      <Card>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+              Workspace Login Events Explorer
+            </h3>
+            <p className="text-xs text-slate-400">
+              Server-paginated login telemetry across all ingested CSV batches.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <input
+              type="text"
+              value={explorerUser}
+              onChange={(e) => {
+                setExplorerUser(e.target.value);
+                setExplorerPage(1);
+              }}
+              placeholder="Search username..."
+              className="rounded-xl border border-slate-800 bg-[#06070a] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            />
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800 bg-[#06070a] px-3 py-1.5 text-slate-300">
+              <input
+                type="checkbox"
+                checked={explorerAnomOnly}
+                onChange={(e) => {
+                  setExplorerAnomOnly(e.target.checked);
+                  setExplorerPage(1);
+                }}
+              />
+              <span>Anomalies Only</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="mt-4 overflow-x-auto">
+          {loadingExplorer ? (
+            <p className="py-3 text-xs text-slate-400">Loading workspace login events...</p>
+          ) : explorerEvents.length === 0 ? (
+            <p className="py-4 text-xs text-slate-400">
+              No matching login events found in this workspace.
+            </p>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="py-2 pr-3">Timestamp</th>
+                  <th className="py-2 pr-3">Username</th>
+                  <th className="py-2 pr-3">IP & Location</th>
+                  <th className="py-2 pr-3">Score</th>
+                  <th className="py-2">Drivers</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {explorerEvents.map((ev) => (
+                  <tr key={ev.id}>
+                    <td className="whitespace-nowrap py-2 pr-3 font-mono text-[11px] text-slate-400">
+                      {new Date(ev.event_timestamp).toISOString().replace(".000Z", "Z")}
+                    </td>
+                    <td className="py-2 pr-3 font-mono text-slate-200">{ev.username}</td>
+                    <td className="py-2 pr-3 font-mono text-slate-300">
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>
+                          {ev.source_ip}
+                          {ev.country_code ? ` (${ev.country_code})` : ""}
+                        </span>
+                        {onLookupIp ? (
+                          <button
+                            type="button"
+                            onClick={() => onLookupIp(ev.source_ip)}
+                            className="rounded border border-slate-800 p-0.5 text-sky-300 hover:border-sky-500/40"
+                            title="Pivot IP in Threat Intel"
+                          >
+                            <Search className="h-3 w-3" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className="py-2 pr-3">
+                      <Badge tone={ev.is_anomalous ? "red" : "neutral"}>
+                        {ev.anomaly_score.toFixed(2)}
+                      </Badge>
+                    </td>
+                    <td className="py-2 text-[11px] text-slate-400">
+                      {ev.anomaly_reasons[0] ?? "Baseline behavior"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {explorerTotalPages > 1 ? (
+          <div className="mt-3 flex items-center justify-end gap-2 text-xs">
+            <button
+              type="button"
+              disabled={explorerPage <= 1}
+              onClick={() => setExplorerPage((p) => p - 1)}
+              className="rounded-lg border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span className="font-mono text-slate-400">
+              Page {explorerPage} / {explorerTotalPages}
+            </span>
+            <button
+              type="button"
+              disabled={explorerPage >= explorerTotalPages}
+              onClick={() => setExplorerPage((p) => p + 1)}
+              className="rounded-lg border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        ) : null}
       </Card>
     </div>
   );
