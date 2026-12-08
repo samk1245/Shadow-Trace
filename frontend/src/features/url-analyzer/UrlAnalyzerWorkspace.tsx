@@ -1,6 +1,8 @@
 import {
   AlertTriangle,
   ArrowRight,
+  Bookmark,
+  BookmarkCheck,
   Bot,
   Clock,
   ExternalLink,
@@ -15,9 +17,11 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
+import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, urlAnalyzerApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { useEvidenceVault } from "../../lib/investigationStore";
 import type { RoleName } from "../../types/auth";
 import type {
   ThreatClassification,
@@ -28,6 +32,7 @@ import type {
 
 interface UrlAnalyzerWorkspaceProps {
   activeRole: RoleName;
+  workspaceId?: string;
   prefillUrl?: { url: string; nonce: number } | null;
   onAskAi?: (analysisId: string) => void;
   onLookupDomain?: (domain: string) => void;
@@ -48,10 +53,12 @@ const SEVERITY_TONE: Record<"low" | "medium" | "high" | "critical", "neutral" | 
 
 export function UrlAnalyzerWorkspace({
   activeRole,
+  workspaceId = "",
   prefillUrl,
   onAskAi,
   onLookupDomain,
 }: UrlAnalyzerWorkspaceProps) {
+  const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
   const [scanMode, setScanMode] = useState<"single" | "batch">("single");
   const [urlInput, setUrlInput] = useState("");
   const [batchInput, setBatchInput] = useState("");
@@ -384,7 +391,7 @@ export function UrlAnalyzerWorkspace({
       {selectedAnalysis ? (
         <div className="space-y-6">
           {/* Risk Verdict Summary */}
-          <Card elevated>
+          <Card elevated tilt glow={selectedAnalysis.classification === "benign" ? "emerald" : "cyan"}>
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -420,6 +427,28 @@ export function UrlAnalyzerWorkspace({
                       <span>Lookup Domain</span>
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      bookmarkEvidence({
+                        entityType: "url",
+                        entityId: selectedAnalysis.id,
+                        title: selectedAnalysis.normalized_url,
+                        subtitle: `Domain ${selectedAnalysis.registered_domain} · Risk ${selectedAnalysis.risk_score}/100`,
+                        severityOrVerdict: selectedAnalysis.classification,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#06070a] px-2.5 py-0.5 text-[11px] font-medium text-cyan-300 hover:border-cyan-400/40"
+                  >
+                    {isBookmarked("url", selectedAnalysis.id) ? (
+                      <BookmarkCheck className="h-3 w-3" />
+                    ) : (
+                      <Bookmark className="h-3 w-3" />
+                    )}
+                    <span>
+                      {isBookmarked("url", selectedAnalysis.id) ? "Bookmarked" : "Bookmark"}
+                    </span>
+                  </button>
                 </div>
 
                 <p className="truncate font-mono text-sm text-sky-300">
@@ -716,7 +745,7 @@ export function UrlAnalyzerWorkspace({
         </div>
 
         {loadingHistory ? (
-          <p className="py-6 text-xs text-slate-400">Loading workspace scan history...</p>
+          <SkeletonTable rows={4} />
         ) : history.length === 0 ? (
           <p className="py-6 text-xs text-slate-400">
             No URL analyses recorded yet in this workspace. Submit a URL above to begin.

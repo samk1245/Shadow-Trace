@@ -1,0 +1,332 @@
+import { motion, useReducedMotion } from "framer-motion";
+import {
+  Activity,
+  Bookmark,
+  BookmarkCheck,
+  Clock,
+  FileSearch,
+  Globe,
+  MailWarning,
+  Radar,
+  Search,
+  ShieldAlert,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  emailAnalyzerApi,
+  fileAnalyzerApi,
+  incidentsApi,
+  loginAnalyzerApi,
+  threatsApi,
+  urlAnalyzerApi,
+} from "../../lib/api";
+import { useEvidenceVault, type VaultEntityType } from "../../lib/investigationStore";
+import type { NavSectionId } from "../../types/navigation";
+import { Badge } from "../ui/Badge";
+import { Card } from "../ui/Card";
+import { SkeletonTable } from "../ui/MotionPrimitives";
+
+interface TimelineEntry {
+  id: string;
+  entityType: VaultEntityType;
+  entityId: string;
+  title: string;
+  detail: string;
+  severityOrVerdict: string;
+  timestamp: string;
+  targetSection: NavSectionId;
+}
+
+interface InvestigationTimelineProps {
+  workspaceId: string;
+  onNavigateModule: (sectionId: NavSectionId) => void;
+}
+
+const TYPE_META: Record<
+  VaultEntityType,
+  { label: string; icon: typeof Globe; tone: "emerald" | "blue" | "amber" | "red" }
+> = {
+  incident: { label: "Incident", icon: ShieldAlert, tone: "red" },
+  url: { label: "URL Scan", icon: Globe, tone: "blue" },
+  file: { label: "File Scan", icon: FileSearch, tone: "amber" },
+  email: { label: "Email Scan", icon: MailWarning, tone: "amber" },
+  login: { label: "Login Batch", icon: Activity, tone: "blue" },
+  ioc: { label: "IOC", icon: Radar, tone: "emerald" },
+};
+
+export function InvestigationTimeline({
+  workspaceId,
+  onNavigateModule,
+}: InvestigationTimelineProps) {
+  const prefersReduced = useReducedMotion();
+  const [entries, setEntries] = useState<TimelineEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filterType, setFilterType] = useState<VaultEntityType | "">("");
+  const [query, setQuery] = useState("");
+  const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
+
+  const loadTimeline = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [urls, files, emails, logins, incidents, iocs] = await Promise.all([
+        urlAnalyzerApi.getHistory({ page: 1, pageSize: 8 }).catch(() => null),
+        fileAnalyzerApi.getHistory({ page: 1, pageSize: 8 }).catch(() => null),
+        emailAnalyzerApi.getHistory({ page: 1, pageSize: 8 }).catch(() => null),
+        loginAnalyzerApi.getBatches(8).catch(() => null),
+        incidentsApi.list({ page: 1, pageSize: 8 }).catch(() => null),
+        threatsApi.list({ page: 1, pageSize: 8 }).catch(() => null),
+      ]);
+
+      const combined: TimelineEntry[] = [];
+
+      for (const u of urls?.items ?? []) {
+        combined.push({
+          id: `url:${u.id}`,
+          entityType: "url",
+          entityId: u.id,
+          title: u.normalized_url,
+          detail: `Domain ${u.registered_domain} · Risk ${u.risk_score}/100`,
+          severityOrVerdict: u.classification,
+          timestamp: u.created_at,
+          targetSection: "url-analyzer",
+        });
+      }
+
+      for (const f of files?.items ?? []) {
+        combined.push({
+          id: `file:${f.id}`,
+          entityType: "file",
+          entityId: f.id,
+          title: f.sanitized_filename,
+          detail: `${f.magic_type} · SHA-256 ${f.sha256_hash.slice(0, 14)}...`,
+          severityOrVerdict: f.classification,
+          timestamp: f.created_at,
+          targetSection: "file-analyzer",
+        });
+      }
+
+      for (const e of emails?.items ?? []) {
+        combined.push({
+          id: `email:${e.id}`,
+          entityType: "email",
+          entityId: e.id,
+          title: e.subject ?? e.sender_email ?? "Email Analysis",
+          detail: `Sender ${e.sender_email ?? "unknown"} · SPF=${e.spf_status} DMARC=${e.dmarc_status}`,
+          severityOrVerdict: e.classification,
+          timestamp: e.created_at,
+          targetSection: "email-intelligence",
+        });
+      }
+
+      for (const b of logins?.batches ?? []) {
+        combined.push({
+          id: `login:${b.import_batch_id}`,
+          entityType: "login",
+          entityId: b.import_batch_id,
+          title: `Auth Batch ${b.import_batch_id.slice(0, 8)}`,
+          detail: `${b.anomalous_events}/${b.total_events} anomalous · ${b.unique_users} users · peak ${b.max_anomaly_score.toFixed(2)}`,
+          severityOrVerdict: b.anomalous_events > 0 ? "anomalous" : "baseline",
+          timestamp: b.created_at,
+          targetSection: "login-monitoring",
+        });
+      }
+
+      for (const inc of incidents?.items ?? []) {
+        combined.push({
+          id: `incident:${inc.id}`,
+          entityType: "incident",
+          entityId: inc.id,
+          title: inc.title,
+          detail: `Status ${inc.status} · Risk ${inc.risk_score}/100 · ${inc.linked_ioc_count} IOC(s)`,
+          severityOrVerdict: inc.severity,
+          timestamp: inc.created_at,
+          targetSection: "incident-reports",
+        });
+      }
+
+      for (const ioc of iocs?.items ?? []) {
+        combined.push({
+          id: `ioc:${ioc.id}`,
+          entityType: "ioc",
+          entityId: ioc.id,
+          title: `[${ioc.ioc_type.toUpperCase()}] ${ioc.ioc_value}`,
+          detail: `${ioc.category} · ${ioc.is_confirmed_malicious ? "Confirmed" : ioc.source}`,
+          severityOrVerdict: ioc.severity,
+          timestamp: ioc.last_seen_at,
+          targetSection: "threat-intelligence",
+        });
+      }
+
+      combined.sort(
+        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+      );
+      setEntries(combined);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTimeline();
+  }, [loadTimeline, workspaceId]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return entries.filter((entry) => {
+      if (filterType && entry.entityType !== filterType) {
+        return false;
+      }
+      if (
+        q &&
+        !entry.title.toLowerCase().includes(q) &&
+        !entry.detail.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [entries, filterType, query]);
+
+  return (
+    <Card elevated>
+      <div className="flex flex-col gap-3 border-b border-slate-800/80 pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <Clock className="h-4 w-4 text-cyan-300" />
+          <div>
+            <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+              Digital Investigation Timeline
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Chronological feed of real persisted scans, IOC sightings, and incident events.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-500" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter timeline..."
+              className="w-44 rounded-xl border border-slate-800 bg-[#05070b] py-1.5 pr-2.5 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none"
+            />
+          </div>
+
+          <select
+            aria-label="Filter timeline category"
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value as VaultEntityType | "")}
+            className="rounded-xl border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="">All Events</option>
+            <option value="incident">Incidents</option>
+            <option value="url">URL Scans</option>
+            <option value="file">File Scans</option>
+            <option value="email">Email Scans</option>
+            <option value="login">Login Batches</option>
+            <option value="ioc">IOCs</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="mt-4 max-h-[380px] overflow-y-auto pr-1">
+        {loading ? (
+          <SkeletonTable rows={4} />
+        ) : filtered.length === 0 ? (
+          <div className="rounded-xl border border-slate-800/80 bg-[#06080d] p-5 text-center text-xs text-slate-400">
+            No workspace investigation events match the active filter yet. Run a URL, file, email,
+            or login analysis to populate the chronological timeline.
+          </div>
+        ) : (
+          <ol className="relative ml-3 space-y-3 border-l border-slate-800/90 pl-5">
+            {filtered.slice(0, 25).map((entry, idx) => {
+              const meta = TYPE_META[entry.entityType];
+              const Icon = meta.icon;
+              const saved = isBookmarked(entry.entityType, entry.entityId);
+
+              return (
+                <motion.li
+                  key={entry.id}
+                  initial={prefersReduced ? false : { opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.3) }}
+                  className="relative rounded-xl border border-slate-800/80 bg-[#070a11]/90 p-3 text-xs transition hover:border-cyan-400/30"
+                >
+                  <span className="absolute -left-[27px] top-3.5 flex h-3 w-3 items-center justify-center rounded-full border border-emerald-400/60 bg-[#05070b]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  </span>
+
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={meta.tone}>
+                          <Icon className="h-3 w-3" />
+                          <span>{meta.label}</span>
+                        </Badge>
+                        <Badge
+                          tone={
+                            entry.severityOrVerdict === "malicious" ||
+                            entry.severityOrVerdict === "critical" ||
+                            entry.severityOrVerdict === "high" ||
+                            entry.severityOrVerdict === "anomalous"
+                              ? "red"
+                              : entry.severityOrVerdict === "suspicious" ||
+                                  entry.severityOrVerdict === "medium"
+                                ? "amber"
+                                : "emerald"
+                          }
+                        >
+                          {entry.severityOrVerdict}
+                        </Badge>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          {new Date(entry.timestamp).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="truncate font-mono text-xs font-medium text-slate-100">
+                        {entry.title}
+                      </p>
+                      <p className="truncate text-[11px] text-slate-400">{entry.detail}</p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          bookmarkEvidence({
+                            entityType: entry.entityType,
+                            entityId: entry.entityId,
+                            title: entry.title,
+                            subtitle: entry.detail,
+                            severityOrVerdict: entry.severityOrVerdict,
+                          })
+                        }
+                        title={saved ? "Bookmarked in Evidence Vault" : "Bookmark to Evidence Vault"}
+                        className="rounded-lg border border-slate-800 bg-[#05070b] p-1.5 text-slate-300 transition hover:border-cyan-400/40 hover:text-cyan-300"
+                      >
+                        {saved ? (
+                          <BookmarkCheck className="h-3.5 w-3.5 text-cyan-300" />
+                        ) : (
+                          <Bookmark className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onNavigateModule(entry.targetSection)}
+                        className="rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1 text-[11px] font-medium text-sky-300 transition hover:border-emerald-500/40 hover:text-emerald-300"
+                      >
+                        Inspect
+                      </button>
+                    </div>
+                  </div>
+                </motion.li>
+              );
+            })}
+          </ol>
+        )}
+      </div>
+    </Card>
+  );
+}

@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { RoleName, WorkspaceMembershipSummary, WorkspaceSummary } from "../../types/auth";
 import type { NavSectionDefinition, NavSectionId } from "../../types/navigation";
+import { EvidenceVaultDrawer } from "../investigation/EvidenceVaultDrawer";
+import { AmbientBackdrop } from "../ui/AmbientBackdrop";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
@@ -8,6 +10,7 @@ interface AppShellProps {
   activeSection: NavSectionId;
   currentSection: NavSectionDefinition;
   onSelectSection: (section: NavSectionId) => void;
+  onPivotLookup?: (query: string) => void;
   sidebarCollapsed: boolean;
   onToggleCollapse: () => void;
   mobileOpen: boolean;
@@ -28,6 +31,7 @@ export function AppShell({
   activeSection,
   currentSection,
   onSelectSection,
+  onPivotLookup,
   sidebarCollapsed,
   onToggleCollapse,
   mobileOpen,
@@ -43,8 +47,12 @@ export function AppShell({
   onSignOut,
   children,
 }: AppShellProps) {
+  const [vaultOpen, setVaultOpen] = useState(false);
+
   return (
-    <div className="flex min-h-screen bg-[#080a0e] text-slate-100">
+    <div className="relative flex min-h-screen bg-[#05070b] text-slate-100">
+      <AmbientBackdrop intensity="workspace" />
+
       <Sidebar
         activeSection={activeSection}
         onSelectSection={onSelectSection}
@@ -54,13 +62,14 @@ export function AppShell({
         onCloseMobile={onCloseMobile}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         <Topbar
           currentSection={currentSection}
           backendHealthy={backendHealthy}
           isLoading={isLoading}
           onRefresh={onRefresh}
           onOpenMobileMenu={onOpenMobile}
+          onOpenVault={() => setVaultOpen(true)}
           activeWorkspace={activeWorkspace}
           activeRole={activeRole}
           workspaces={workspaces}
@@ -72,6 +81,15 @@ export function AppShell({
           {children}
         </main>
       </div>
+
+      <EvidenceVaultDrawer
+        open={vaultOpen}
+        onClose={() => setVaultOpen(false)}
+        workspaceId={activeWorkspace.id}
+        workspaceName={activeWorkspace.name}
+        onNavigateSection={onSelectSection}
+        onPivotLookup={onPivotLookup}
+      />
     </div>
   );
 }

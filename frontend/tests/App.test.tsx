@@ -1008,4 +1008,36 @@ describe("ShadowTrace Full Platform Integration UI", () => {
     await user.click(screen.getByRole("button", { name: /Ask AI/i }));
     expect(await screen.findByLabelText(/Grounding context type/i)).toHaveValue("incident");
   });
+
+  it("renders Investigation Timeline and manages Evidence Vault bookmarks and case notes", async () => {
+    mockBackendFetch({ role: "owner" });
+    tokenStorage.setSession(
+      "access.jwt.token",
+      "refresh.jwt.token",
+      SAMPLE_AUTH_RESPONSE.active_workspace.id,
+    );
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText("Platform Foundation & Runtime Telemetry");
+
+    // Switch Overview tab to Investigation Timeline
+    await user.click(screen.getByRole("tab", { name: /Investigation Timeline/i }));
+    expect(await screen.findByText("Digital Investigation Timeline")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Cross-Module Phishing Infrastructure: verify-account.tk"),
+    ).toBeInTheDocument();
+
+    // Bookmark an incident from Incident Reports and inspect in Evidence Vault Drawer
+    await user.click(screen.getByRole("button", { name: /Incident Reports/i }));
+    await user.click(await screen.findByRole("button", { name: /^Details$/i }));
+    await user.click(await screen.findByRole("button", { name: /^Bookmark$/i }));
+    expect(await screen.findByRole("button", { name: /^Bookmarked$/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Evidence Vault/i }));
+    expect(await screen.findByText("Evidence Management Vault")).toBeInTheDocument();
+    const noteBox = await screen.findByPlaceholderText(/Record analyst observations/i);
+    await user.type(noteBox, "Confirmed phishing redirect cluster");
+    expect(noteBox).toHaveValue("Confirmed phishing redirect cluster");
+  });
 });

@@ -1,5 +1,7 @@
 import {
   AlertTriangle,
+  Bookmark,
+  BookmarkCheck,
   Bot,
   ExternalLink,
   Globe,
@@ -11,15 +13,18 @@ import {
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
+import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, emailAnalyzerApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { useEvidenceVault } from "../../lib/investigationStore";
 import type { EmailAnalysisListItem, EmailAnalysisResponse } from "../../types/analyses";
 import type { RoleName } from "../../types/auth";
 import type { ThreatClassification } from "../../types/urlAnalysis";
 
 interface EmailIntelligenceWorkspaceProps {
   activeRole: RoleName;
+  workspaceId?: string;
   onAskAi?: (analysisId: string) => void;
   onInspectUrl?: (url: string) => void;
 }
@@ -75,9 +80,11 @@ A new SSH public key was added to your GitHub account. You can review your autho
 
 export function EmailIntelligenceWorkspace({
   activeRole,
+  workspaceId = "",
   onAskAi,
   onInspectUrl,
 }: EmailIntelligenceWorkspaceProps) {
+  const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
   const emlInputRef = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<"paste" | "eml">("paste");
   const [rawEmail, setRawEmail] = useState("");
@@ -294,7 +301,7 @@ export function EmailIntelligenceWorkspace({
 
       {analysis ? (
         <div className="space-y-6">
-          <Card elevated>
+          <Card elevated tilt>
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -314,6 +321,26 @@ export function EmailIntelligenceWorkspace({
                       <span>Ask AI</span>
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      bookmarkEvidence({
+                        entityType: "email",
+                        entityId: analysis.id,
+                        title: analysis.subject ?? analysis.sender_email ?? "Email Analysis",
+                        subtitle: `From ${analysis.sender_email ?? "unknown"} · SPF=${analysis.spf_status} DMARC=${analysis.dmarc_status}`,
+                        severityOrVerdict: analysis.classification,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#06070a] px-2.5 py-0.5 text-[11px] font-medium text-cyan-300 hover:border-cyan-400/40"
+                  >
+                    {isBookmarked("email", analysis.id) ? (
+                      <BookmarkCheck className="h-3 w-3" />
+                    ) : (
+                      <Bookmark className="h-3 w-3" />
+                    )}
+                    <span>{isBookmarked("email", analysis.id) ? "Bookmarked" : "Bookmark"}</span>
+                  </button>
                 </div>
                 <h3 className="truncate font-[var(--font-display)] text-lg font-semibold text-slate-100">
                   {analysis.subject ?? "(No Subject Header)"}
@@ -515,9 +542,9 @@ export function EmailIntelligenceWorkspace({
           </select>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="st-table-scroll mt-4">
           {loadingHistory ? (
-            <p className="py-4 text-xs text-slate-400">Loading email history...</p>
+            <SkeletonTable rows={4} />
           ) : history.length === 0 ? (
             <div className="flex items-center gap-2 rounded-xl border border-slate-800/80 bg-[#06070a] p-4 text-xs text-slate-400">
               <AlertTriangle className="h-4 w-4 text-slate-500" />
@@ -525,7 +552,7 @@ export function EmailIntelligenceWorkspace({
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
+              <thead className="st-sticky-thead border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="py-2 pr-3">Sender</th>
                   <th className="py-2 pr-3">Subject</th>

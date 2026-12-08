@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
+import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, authApi, settingsApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
@@ -800,15 +801,15 @@ export function SettingsWorkspace({
             </div>
 
             {loadingAudit ? (
-              <p className="py-6 text-xs text-slate-400">Loading audit events...</p>
+              <SkeletonTable rows={5} />
             ) : auditLogs.length === 0 ? (
               <p className="py-6 text-xs text-slate-400">
                 No audit events matched the selected filter.
               </p>
             ) : (
-              <div className="mt-4 overflow-x-auto">
+              <div className="st-table-scroll mt-4">
                 <table className="w-full text-left text-xs">
-                  <thead>
+                  <thead className="st-sticky-thead">
                     <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
                       <th className="py-2 pr-3">Timestamp</th>
                       <th className="py-2 pr-3">Action</th>

@@ -1,161 +1,67 @@
 import { Network, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import * as THREE from "three";
+import { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import { Badge } from "../../components/ui/Badge";
+import { SkeletonCard } from "../../components/ui/MotionPrimitives";
 import { cn } from "../../lib/cn";
 import type { ThreatGraphNode, ThreatGraphResponse } from "../../types/intelligence";
+
+const ThreatGraph3D = lazy(() => import("./ThreatGraph3D"));
 
 interface ThreatGraphCanvasProps {
   graph: ThreatGraphResponse | null;
   onInspectNode?: (query: string) => void;
 }
 
-const NODE_COLORS: Record<string, number> = {
-  workspace: 0x38bdf8,
-  module: 0x10b981,
-  incident: 0xf43f5e,
-  ioc: 0xf59e0b,
-};
-
 const NODE_HEX: Record<string, string> = {
-  workspace: "#38bdf8",
+  workspace: "#22d3ee",
   module: "#10b981",
   incident: "#f43f5e",
   ioc: "#f59e0b",
 };
 
 export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
+  const [nodeFilter, setNodeFilter] = useState<"all" | "incident" | "ioc">("all");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  const handleWebglError = useCallback(() => {
+    setWebglUnavailable(true);
+  }, []);
+
+  const filteredGraph = useMemo<ThreatGraphResponse | null>(() => {
+    if (!graph) {
+      return null;
+    }
+    if (nodeFilter === "all") {
+      return graph;
+    }
+    const allowedIds = new Set(
+      graph.nodes
+        .filter((n) => n.node_type === "workspace" || n.node_type === nodeFilter)
+        .map((n) => n.id),
+    );
+    return {
+      nodes: graph.nodes.filter((n) => allowedIds.has(n.id)),
+      edges: graph.edges.filter((e) => allowedIds.has(e.source) && allowedIds.has(e.target)),
+    };
+  }, [graph, nodeFilter]);
 
   const effectiveMode = webglUnavailable ? "2d" : viewMode;
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (effectiveMode !== "3d" || !container || !graph || graph.nodes.length === 0) {
-      return;
-    }
-
-    let renderer: THREE.WebGLRenderer | null = null;
-    let animationId = 0;
-
-    try {
-      const width = Math.max(container.clientWidth, 320);
-      const height = 280;
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      renderer.setSize(width, height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      container.innerHTML = "";
-      container.appendChild(renderer.domElement);
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 100);
-      camera.position.set(0, 1.8, 12);
-
-      const ambient = new THREE.AmbientLight(0xffffff, 0.85);
-      const point = new THREE.PointLight(0x38bdf8, 1.5, 40);
-      point.position.set(5, 8, 8);
-      scene.add(ambient, point);
-
-      const group = new THREE.Group();
-      scene.add(group);
-
-      const positions = new Map<string, THREE.Vector3>();
-      const total = graph.nodes.length;
-      graph.nodes.forEach((node, idx) => {
-        let pos: THREE.Vector3;
-        if (node.node_type === "workspace") {
-          pos = new THREE.Vector3(0, 0, 0);
-        } else {
-          const angle = (idx / Math.max(1, total - 1)) * Math.PI * 2;
-          const radius =
-            node.node_type === "module" ? 2.8 : node.node_type === "incident" ? 4.4 : 6.0;
-          const yOffset =
-            node.node_type === "incident" ? 1.1 : node.node_type === "ioc" ? -0.9 : 0.2;
-          pos = new THREE.Vector3(
-            Math.cos(angle) * radius,
-            yOffset + Math.sin(angle * 2) * 0.6,
-            Math.sin(angle) * radius,
-          );
-        }
-        positions.set(node.id, pos);
-
-        const size =
-          node.node_type === "workspace" ? 0.55 : node.node_type === "incident" ? 0.42 : 0.28;
-        const geo = new THREE.SphereGeometry(size, 18, 18);
-        const mat = new THREE.MeshStandardMaterial({
-          color: NODE_COLORS[node.node_type] ?? 0x94a3b8,
-          emissive: NODE_COLORS[node.node_type] ?? 0x0f172a,
-          emissiveIntensity: 0.25,
-          roughness: 0.35,
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.copy(pos);
-        group.add(mesh);
-      });
-
-      const lineMat = new THREE.LineBasicMaterial({
-        color: 0x334155,
-        transparent: true,
-        opacity: 0.75,
-      });
-      for (const edge of graph.edges) {
-        const p1 = positions.get(edge.source);
-        const p2 = positions.get(edge.target);
-        if (p1 && p2) {
-          const lineGeo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
-          group.add(new THREE.Line(lineGeo, lineMat));
-        }
-      }
-
-      const animate = () => {
-        animationId = window.requestAnimationFrame(animate);
-        group.rotation.y += 0.0035;
-        renderer?.render(scene, camera);
-      };
-      animate();
-      setWebglUnavailable(false);
-
-      const handleResize = () => {
-        if (!container || !renderer) {
-          return;
-        }
-        const nextW = Math.max(container.clientWidth, 320);
-        camera.aspect = nextW / height;
-        camera.updateProjectionMatrix();
-        renderer.setSize(nextW, height);
-      };
-      window.addEventListener("resize", handleResize);
-
-      return () => {
-        window.removeEventListener("resize", handleResize);
-        window.cancelAnimationFrame(animationId);
-        renderer?.dispose();
-        container.innerHTML = "";
-      };
-    } catch {
-      setWebglUnavailable(true);
-      return () => {
-        if (animationId) {
-          window.cancelAnimationFrame(animationId);
-        }
-        renderer?.dispose();
-      };
-    }
-  }, [effectiveMode, graph]);
-
   const layout2d = useMemo(() => {
-    if (!graph || graph.nodes.length === 0) {
-      return { coords: new Map<string, { x: number; y: number }>(), nodeById: new Map<string, ThreatGraphNode>() };
+    if (!filteredGraph || filteredGraph.nodes.length === 0) {
+      return {
+        coords: new Map<string, { x: number; y: number }>(),
+        nodeById: new Map<string, ThreatGraphNode>(),
+      };
     }
     const coords = new Map<string, { x: number; y: number }>();
     const nodeById = new Map<string, ThreatGraphNode>();
     const center = { x: 320, y: 145 };
 
-    const nonWs = graph.nodes.filter((n) => n.node_type !== "workspace");
-    graph.nodes.forEach((node) => {
+    const nonWs = filteredGraph.nodes.filter((n) => n.node_type !== "workspace");
+    filteredGraph.nodes.forEach((node) => {
       nodeById.set(node.id, node);
       if (node.node_type === "workspace") {
         coords.set(node.id, center);
@@ -173,21 +79,21 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
     });
 
     return { coords, nodeById };
-  }, [graph]);
+  }, [filteredGraph]);
 
   const selectedNode = useMemo(() => {
-    if (!graph || graph.nodes.length === 0) {
+    if (!filteredGraph || filteredGraph.nodes.length === 0) {
       return null;
     }
-    return graph.nodes.find((n) => n.id === selectedNodeId) ?? graph.nodes[0];
-  }, [graph, selectedNodeId]);
+    return filteredGraph.nodes.find((n) => n.id === selectedNodeId) ?? filteredGraph.nodes[0];
+  }, [filteredGraph, selectedNodeId]);
 
   const connectedNeighbors = useMemo(() => {
-    if (!graph || !selectedNode) {
+    if (!filteredGraph || !selectedNode) {
       return [];
     }
     const items: Array<{ node: ThreatGraphNode; relation: string }> = [];
-    for (const edge of graph.edges) {
+    for (const edge of filteredGraph.edges) {
       if (edge.source === selectedNode.id) {
         const target = layout2d.nodeById.get(edge.target);
         if (target) {
@@ -201,11 +107,11 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
       }
     }
     return items;
-  }, [graph, layout2d.nodeById, selectedNode]);
+  }, [filteredGraph, layout2d.nodeById, selectedNode]);
 
-  if (!graph || graph.nodes.length === 0) {
+  if (!filteredGraph || filteredGraph.nodes.length === 0) {
     return (
-      <div className="flex h-60 items-center justify-center rounded-xl border border-slate-800/80 bg-[#06070a] text-xs text-slate-400">
+      <div className="flex h-60 items-center justify-center rounded-xl border border-slate-800/80 bg-[#05070b] text-xs text-slate-400">
         No correlated threat topology nodes recorded yet.
       </div>
     );
@@ -215,19 +121,37 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 text-slate-300">
-          <Network className="h-4 w-4 text-sky-400" />
+          <Network className="h-4 w-4 text-cyan-300" />
           <span>
-            {graph.nodes.length} entity node(s) · {graph.edges.length} correlation edge(s)
+            {filteredGraph.nodes.length} entity node(s) · {filteredGraph.edges.length} correlation
+            edge(s)
           </span>
         </div>
+
         <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex rounded-lg border border-slate-800 bg-[#05070b] p-0.5 text-[11px]">
+            {(["all", "incident", "ioc"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setNodeFilter(f)}
+                className={cn(
+                  "rounded-md px-2 py-0.5 capitalize transition",
+                  nodeFilter === f ? "bg-slate-800 text-slate-100" : "text-slate-400",
+                )}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+
           <Badge tone="blue">Workspace</Badge>
           <Badge tone="emerald">Module</Badge>
           <Badge tone="red">Incident</Badge>
           <Badge tone="amber">IOC</Badge>
 
           {!webglUnavailable ? (
-            <div className="ml-2 inline-flex rounded-lg border border-slate-800 bg-[#06070a] p-0.5 text-[11px]">
+            <div className="ml-1 inline-flex rounded-lg border border-slate-800 bg-[#05070b] p-0.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => setViewMode("3d")}
@@ -236,7 +160,7 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
                   viewMode === "3d" ? "bg-emerald-500 text-slate-950" : "text-slate-400",
                 )}
               >
-                3D
+                3D Orbit
               </button>
               <button
                 type="button"
@@ -255,36 +179,37 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
 
       {effectiveMode === "2d" ? (
         <div className="grid gap-3 lg:grid-cols-3">
-          <div className="rounded-xl border border-slate-800/80 bg-[#06070a] p-3 lg:col-span-2">
+          <div className="rounded-xl border border-slate-800/80 bg-[#05070b] p-3 lg:col-span-2">
             <svg
               viewBox="0 0 640 290"
               role="img"
               aria-label="Interactive 2D Threat Relationship Topology"
               className="h-[260px] w-full"
             >
-              {graph.edges.map((edge, idx) => {
+              {filteredGraph.edges.map((edge, idx) => {
                 const p1 = layout2d.coords.get(edge.source);
                 const p2 = layout2d.coords.get(edge.target);
                 if (!p1 || !p2) {
                   return null;
                 }
                 const highlighted =
-                  selectedNode && (edge.source === selectedNode.id || edge.target === selectedNode.id);
+                  selectedNode &&
+                  (edge.source === selectedNode.id || edge.target === selectedNode.id);
+                const cx = (p1.x + p2.x) / 2;
+                const cy = (p1.y + p2.y) / 2 - 14;
                 return (
-                  <line
+                  <path
                     key={`${edge.source}-${edge.target}-${idx}`}
-                    x1={p1.x}
-                    y1={p1.y}
-                    x2={p2.x}
-                    y2={p2.y}
-                    stroke={highlighted ? "#38bdf8" : "#334155"}
+                    d={`M ${p1.x} ${p1.y} Q ${cx} ${cy} ${p2.x} ${p2.y}`}
+                    fill="none"
+                    stroke={highlighted ? "#22d3ee" : "#334155"}
                     strokeWidth={highlighted ? 2 : 1}
                     strokeOpacity={highlighted ? 0.95 : 0.65}
                   />
                 );
               })}
 
-              {graph.nodes.map((node) => {
+              {filteredGraph.nodes.map((node) => {
                 const pt = layout2d.coords.get(node.id);
                 if (!pt) {
                   return null;
@@ -292,23 +217,27 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
                 const isSelected = selectedNode?.id === node.id;
                 const radius =
                   node.node_type === "workspace" ? 16 : node.node_type === "incident" ? 12 : 9;
+                const fill = NODE_HEX[node.node_type] ?? "#94a3b8";
                 return (
                   <g
                     key={node.id}
                     onClick={() => setSelectedNodeId(node.id)}
                     className="cursor-pointer"
                   >
+                    {isSelected ? (
+                      <circle cx={pt.x} cy={pt.y} r={radius + 6} fill={fill} fillOpacity={0.18} />
+                    ) : null}
                     <circle
                       cx={pt.x}
                       cy={pt.y}
                       r={isSelected ? radius + 3 : radius}
-                      fill={NODE_HEX[node.node_type] ?? "#94a3b8"}
-                      stroke={isSelected ? "#ffffff" : "#0a0c10"}
+                      fill={fill}
+                      stroke={isSelected ? "#ffffff" : "#05070b"}
                       strokeWidth={isSelected ? 2 : 1.5}
                     />
                     <text
                       x={pt.x}
-                      y={pt.y + radius + 12}
+                      y={pt.y + radius + 13}
                       textAnchor="middle"
                       fill="#cbd5e1"
                       fontSize="9"
@@ -322,7 +251,7 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
             </svg>
           </div>
 
-          <div className="rounded-xl border border-slate-800/80 bg-[#06070a] p-3 text-xs">
+          <div className="rounded-xl border border-slate-800/80 bg-[#05070b] p-3 text-xs">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
               Selected Node Inspector
             </p>
@@ -379,11 +308,9 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
           </div>
         </div>
       ) : (
-        <div
-          ref={containerRef}
-          aria-label="3D Threat Relationship Topology"
-          className="h-[280px] w-full overflow-hidden rounded-xl border border-slate-800/80 bg-[#06070a]"
-        />
+        <Suspense fallback={<SkeletonCard rows={4} />}>
+          <ThreatGraph3D graph={filteredGraph} onWebglError={handleWebglError} />
+        </Suspense>
       )}
     </div>
   );

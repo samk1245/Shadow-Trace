@@ -1,9 +1,21 @@
-import { Bot, Download, FileText, Link2, Plus, ShieldAlert, X } from "lucide-react";
+import {
+  Bookmark,
+  BookmarkCheck,
+  Bot,
+  Download,
+  FileText,
+  Link2,
+  Plus,
+  ShieldAlert,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
+import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, incidentsApi, reportsApi, threatsApi } from "../../lib/api";
+import { useEvidenceVault } from "../../lib/investigationStore";
 import type { RoleName } from "../../types/auth";
 import type {
   IncidentStatus,
@@ -15,6 +27,7 @@ import type {
 
 interface IncidentReportsWorkspaceProps {
   activeRole: RoleName;
+  workspaceId?: string;
   onAskAi?: (incidentId: string) => void;
 }
 
@@ -32,7 +45,12 @@ const STATUS_TONE: Record<IncidentStatus, "red" | "amber" | "blue" | "emerald"> 
   closed: "blue",
 };
 
-export function IncidentReportsWorkspace({ activeRole, onAskAi }: IncidentReportsWorkspaceProps) {
+export function IncidentReportsWorkspace({
+  activeRole,
+  workspaceId = "",
+  onAskAi,
+}: IncidentReportsWorkspaceProps) {
+  const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
   const [incidents, setIncidents] = useState<SecurityIncidentItem[]>([]);
   const [selected, setSelected] = useState<SecurityIncidentDetail | null>(null);
   const [workspaceIocs, setWorkspaceIocs] = useState<ThreatIndicatorItem[]>([]);
@@ -369,9 +387,9 @@ export function IncidentReportsWorkspace({ activeRole, onAskAi }: IncidentReport
             </div>
           </div>
 
-          <div className="mt-4 space-y-2.5">
+          <div className="mt-4 max-h-[460px] space-y-2.5 overflow-y-auto pr-1">
             {loading ? (
-              <p className="text-xs text-slate-400">Loading incidents...</p>
+              <SkeletonTable rows={4} />
             ) : incidents.length === 0 ? (
               <div className="rounded-xl border border-slate-800/80 bg-[#06070a] p-4 text-xs text-slate-400">
                 No security incidents recorded yet. High-risk URL, file, email, or login detections
@@ -439,16 +457,40 @@ export function IncidentReportsWorkspace({ activeRole, onAskAi }: IncidentReport
                     <Badge tone={STATUS_TONE[selected.status]}>{selected.status}</Badge>
                     <span className="font-mono text-slate-400">Score {selected.risk_score}/100</span>
                   </div>
-                  {onAskAi ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onAskAi(selected.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                      onClick={() =>
+                        bookmarkEvidence({
+                          entityType: "incident",
+                          entityId: selected.id,
+                          title: selected.title,
+                          subtitle: `Status ${selected.status} · Risk ${selected.risk_score}/100 · ${selected.linked_iocs.length} IOC(s)`,
+                          severityOrVerdict: selected.severity,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#06070a] px-2.5 py-0.5 text-[11px] font-medium text-cyan-300 hover:border-cyan-400/40"
                     >
-                      <Bot className="h-3 w-3" />
-                      <span>Ask AI</span>
+                      {isBookmarked("incident", selected.id) ? (
+                        <BookmarkCheck className="h-3 w-3" />
+                      ) : (
+                        <Bookmark className="h-3 w-3" />
+                      )}
+                      <span>
+                        {isBookmarked("incident", selected.id) ? "Bookmarked" : "Bookmark"}
+                      </span>
                     </button>
-                  ) : null}
+                    {onAskAi ? (
+                      <button
+                        type="button"
+                        onClick={() => onAskAi(selected.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                      >
+                        <Bot className="h-3 w-3" />
+                        <span>Ask AI</span>
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
                 <p className="mt-2 text-sm font-semibold text-slate-100">{selected.title}</p>
                 <p className="mt-1 leading-relaxed text-slate-300">{selected.description}</p>

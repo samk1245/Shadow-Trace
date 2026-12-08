@@ -1,5 +1,7 @@
 import {
   AlertTriangle,
+  Bookmark,
+  BookmarkCheck,
   Bot,
   Check,
   Copy,
@@ -13,15 +15,18 @@ import {
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
+import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, fileAnalyzerApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { useEvidenceVault } from "../../lib/investigationStore";
 import type { FileAnalysisListItem, FileAnalysisResponse } from "../../types/analyses";
 import type { RoleName } from "../../types/auth";
 import type { ThreatClassification } from "../../types/urlAnalysis";
 
 interface FileAnalyzerWorkspaceProps {
   activeRole: RoleName;
+  workspaceId?: string;
   onAskAi?: (analysisId: string) => void;
   onLookupHash?: (sha256: string) => void;
 }
@@ -51,9 +56,11 @@ function formatBytes(bytes: number): string {
 
 export function FileAnalyzerWorkspace({
   activeRole,
+  workspaceId = "",
   onAskAi,
   onLookupHash,
 }: FileAnalyzerWorkspaceProps) {
+  const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -267,7 +274,7 @@ export function FileAnalyzerWorkspace({
 
       {analysis ? (
         <div className="space-y-6">
-          <Card elevated>
+          <Card elevated tilt>
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -304,6 +311,26 @@ export function FileAnalyzerWorkspace({
                       <span>Lookup SHA-256</span>
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      bookmarkEvidence({
+                        entityType: "file",
+                        entityId: analysis.id,
+                        title: analysis.sanitized_filename,
+                        subtitle: `${analysis.magic_type} · SHA-256 ${analysis.sha256_hash.slice(0, 14)}...`,
+                        severityOrVerdict: analysis.classification,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#06070a] px-2.5 py-0.5 text-[11px] font-medium text-cyan-300 hover:border-cyan-400/40"
+                  >
+                    {isBookmarked("file", analysis.id) ? (
+                      <BookmarkCheck className="h-3 w-3" />
+                    ) : (
+                      <Bookmark className="h-3 w-3" />
+                    )}
+                    <span>{isBookmarked("file", analysis.id) ? "Bookmarked" : "Bookmark"}</span>
+                  </button>
                 </div>
 
                 <p className="truncate font-mono text-sm text-slate-100">
@@ -532,9 +559,9 @@ export function FileAnalyzerWorkspace({
           </select>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="st-table-scroll mt-4">
           {loadingHistory ? (
-            <p className="py-4 text-xs text-slate-400">Loading file scan history...</p>
+            <SkeletonTable rows={4} />
           ) : history.length === 0 ? (
             <div className="flex items-center gap-2 rounded-xl border border-slate-800/80 bg-[#06070a] p-4 text-xs text-slate-400">
               <AlertTriangle className="h-4 w-4 text-slate-500" />
@@ -542,7 +569,7 @@ export function FileAnalyzerWorkspace({
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
+              <thead className="st-sticky-thead border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="py-2 pr-3">Filename</th>
                   <th className="py-2 pr-3">Magic Type</th>

@@ -1,6 +1,8 @@
 import {
   Activity,
   AlertTriangle,
+  Bookmark,
+  BookmarkCheck,
   Bot,
   Download,
   Search,
@@ -20,9 +22,11 @@ import {
 } from "recharts";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
+import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, loginAnalyzerApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { useEvidenceVault } from "../../lib/investigationStore";
 import type {
   LoginBatchSummary,
   LoginEventResult,
@@ -32,6 +36,7 @@ import type { RoleName } from "../../types/auth";
 
 interface LoginMonitoringWorkspaceProps {
   activeRole: RoleName;
+  workspaceId?: string;
   onAskAi?: (batchId: string) => void;
   onLookupIp?: (ip: string) => void;
 }
@@ -65,9 +70,11 @@ const SAMPLE_BASELINE_CSV = `timestamp,username,source_ip,country_code,city,user
 
 export function LoginMonitoringWorkspace({
   activeRole,
+  workspaceId = "",
   onAskAi,
   onLookupIp,
 }: LoginMonitoringWorkspaceProps) {
+  const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -410,6 +417,31 @@ export function LoginMonitoringWorkspace({
                 ) : null}
                 <button
                   type="button"
+                  onClick={() =>
+                    bookmarkEvidence({
+                      entityType: "login",
+                      entityId: batchResult.batch.import_batch_id,
+                      title: `Auth Batch ${batchResult.batch.import_batch_id.slice(0, 8)}`,
+                      subtitle: `${batchResult.batch.anomalous_events}/${batchResult.batch.total_events} anomalous · peak ${batchResult.batch.max_anomaly_score.toFixed(2)}`,
+                      severityOrVerdict:
+                        batchResult.batch.anomalous_events > 0 ? "anomalous" : "baseline",
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#06070a] px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:border-cyan-400/40"
+                >
+                  {isBookmarked("login", batchResult.batch.import_batch_id) ? (
+                    <BookmarkCheck className="h-3 w-3" />
+                  ) : (
+                    <Bookmark className="h-3 w-3" />
+                  )}
+                  <span>
+                    {isBookmarked("login", batchResult.batch.import_batch_id)
+                      ? "Bookmarked"
+                      : "Bookmark"}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleExportBatchCsv}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-emerald-500/40"
                 >
@@ -495,9 +527,9 @@ export function LoginMonitoringWorkspace({
               </div>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
+            <div className="st-table-scroll mt-4">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
+                <thead className="st-sticky-thead border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="py-2 pr-3">Timestamp (UTC)</th>
                     <th className="py-2 pr-3">Account</th>
@@ -663,16 +695,16 @@ export function LoginMonitoringWorkspace({
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="st-table-scroll mt-4">
           {loadingExplorer ? (
-            <p className="py-3 text-xs text-slate-400">Loading workspace login events...</p>
+            <SkeletonTable rows={4} />
           ) : explorerEvents.length === 0 ? (
             <p className="py-4 text-xs text-slate-400">
               No matching login events found in this workspace.
             </p>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
+              <thead className="st-sticky-thead border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="py-2 pr-3">Timestamp</th>
                   <th className="py-2 pr-3">Username</th>

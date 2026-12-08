@@ -1,16 +1,9 @@
-import { AnimatePresence, motion } from "framer-motion";
-import { useCallback, useEffect, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { AppShell } from "./components/layout/AppShell";
-import { AiAssistantWorkspace } from "./features/ai-assistant/AiAssistantWorkspace";
+import { SkeletonCard } from "./components/ui/MotionPrimitives";
 import { AuthScreen } from "./features/auth/AuthScreen";
-import { EmailIntelligenceWorkspace } from "./features/email-intelligence/EmailIntelligenceWorkspace";
-import { FileAnalyzerWorkspace } from "./features/file-analyzer/FileAnalyzerWorkspace";
-import { IncidentReportsWorkspace } from "./features/incident-reports/IncidentReportsWorkspace";
-import { LoginMonitoringWorkspace } from "./features/login-monitoring/LoginMonitoringWorkspace";
 import { OverviewWorkspace } from "./features/overview/OverviewWorkspace";
-import { SettingsWorkspace } from "./features/settings/SettingsWorkspace";
-import { ThreatIntelligenceWorkspace } from "./features/threat-intelligence/ThreatIntelligenceWorkspace";
-import { UrlAnalyzerWorkspace } from "./features/url-analyzer/UrlAnalyzerWorkspace";
 import {
   ApiClientError,
   authApi,
@@ -27,7 +20,50 @@ import type {
   ReadinessResponse,
 } from "./types/system";
 
+// Lazy-load secondary feature workspaces to keep initial bundle lean and 60 FPS
+const UrlAnalyzerWorkspace = lazy(() =>
+  import("./features/url-analyzer/UrlAnalyzerWorkspace").then((m) => ({
+    default: m.UrlAnalyzerWorkspace,
+  })),
+);
+const FileAnalyzerWorkspace = lazy(() =>
+  import("./features/file-analyzer/FileAnalyzerWorkspace").then((m) => ({
+    default: m.FileAnalyzerWorkspace,
+  })),
+);
+const EmailIntelligenceWorkspace = lazy(() =>
+  import("./features/email-intelligence/EmailIntelligenceWorkspace").then((m) => ({
+    default: m.EmailIntelligenceWorkspace,
+  })),
+);
+const LoginMonitoringWorkspace = lazy(() =>
+  import("./features/login-monitoring/LoginMonitoringWorkspace").then((m) => ({
+    default: m.LoginMonitoringWorkspace,
+  })),
+);
+const ThreatIntelligenceWorkspace = lazy(() =>
+  import("./features/threat-intelligence/ThreatIntelligenceWorkspace").then((m) => ({
+    default: m.ThreatIntelligenceWorkspace,
+  })),
+);
+const AiAssistantWorkspace = lazy(() =>
+  import("./features/ai-assistant/AiAssistantWorkspace").then((m) => ({
+    default: m.AiAssistantWorkspace,
+  })),
+);
+const IncidentReportsWorkspace = lazy(() =>
+  import("./features/incident-reports/IncidentReportsWorkspace").then((m) => ({
+    default: m.IncidentReportsWorkspace,
+  })),
+);
+const SettingsWorkspace = lazy(() =>
+  import("./features/settings/SettingsWorkspace").then((m) => ({
+    default: m.SettingsWorkspace,
+  })),
+);
+
 export function App() {
+  const prefersReduced = useReducedMotion();
   const [activeSection, setActiveSection] = useState<NavSectionId>("overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -170,7 +206,7 @@ export function App() {
 
   if (isRestoringSession) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#080a0e] text-sm text-slate-300">
+      <div className="flex min-h-screen items-center justify-center bg-[#05070b] text-sm text-slate-300">
         Verifying ShadowTrace session...
       </div>
     );
@@ -199,11 +235,14 @@ export function App() {
       ? readiness.status === "ready"
       : null;
 
+  const wsId = sessionState.active_workspace.id;
+
   return (
     <AppShell
       activeSection={activeSection}
       currentSection={currentSection}
       onSelectSection={setActiveSection}
+      onPivotLookup={handlePivotToThreatLookup}
       sidebarCollapsed={sidebarCollapsed}
       onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
       mobileOpen={mobileOpen}
@@ -218,82 +257,102 @@ export function App() {
       onSwitchWorkspace={(id) => void handleSwitchWorkspace(id)}
       onSignOut={() => void handleSignOut()}
     >
-      <AnimatePresence mode="wait">
+      <div className="st-perspective">
         <motion.div
-          key={`${activeSection}-${sessionState.active_workspace.id}`}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16, ease: "easeOut" }}
+          key={`${activeSection}-${wsId}`}
+          initial={
+            prefersReduced
+              ? { opacity: 1 }
+              : { opacity: 0, y: 10, rotateX: 1.5, scale: 0.992 }
+          }
+          animate={
+            prefersReduced ? { opacity: 1 } : { opacity: 1, y: 0, rotateX: 0, scale: 1 }
+          }
+          transition={{ duration: prefersReduced ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
         >
-          {activeSection === "overview" ? (
-            <OverviewWorkspace
-              user={sessionState.user}
-              activeWorkspace={sessionState.active_workspace}
-              activeRole={sessionState.active_role}
-              health={health}
-              readiness={readiness}
-              architecture={architecture}
-              isLoading={isLoadingSystem}
-              error={systemError}
-              onRetry={() => void loadSystemStatus()}
-              onNavigateModule={setActiveSection}
-              onPivotThreatLookup={handlePivotToThreatLookup}
-            />
-          ) : activeSection === "url-analyzer" ? (
-            <UrlAnalyzerWorkspace
-              activeRole={sessionState.active_role}
-              prefillUrl={urlPrefill}
-              onAskAi={(id) => handleOpenAssistant("url", id)}
-              onLookupDomain={handlePivotToThreatLookup}
-            />
-          ) : activeSection === "file-analyzer" ? (
-            <FileAnalyzerWorkspace
-              activeRole={sessionState.active_role}
-              onAskAi={(id) => handleOpenAssistant("file", id)}
-              onLookupHash={handlePivotToThreatLookup}
-            />
-          ) : activeSection === "email-intelligence" ? (
-            <EmailIntelligenceWorkspace
-              activeRole={sessionState.active_role}
-              onAskAi={(id) => handleOpenAssistant("email", id)}
-              onInspectUrl={handlePivotToUrlLab}
-            />
-          ) : activeSection === "login-monitoring" ? (
-            <LoginMonitoringWorkspace
-              activeRole={sessionState.active_role}
-              onAskAi={(batchId) => handleOpenAssistant("login", batchId)}
-              onLookupIp={handlePivotToThreatLookup}
-            />
-          ) : activeSection === "threat-intelligence" ? (
-            <ThreatIntelligenceWorkspace
-              activeRole={sessionState.active_role}
-              prefillLookup={threatLookupPrefill}
-            />
-          ) : activeSection === "ai-assistant" ? (
-            <AiAssistantWorkspace initialContext={assistantTarget} />
-          ) : activeSection === "incident-reports" ? (
-            <IncidentReportsWorkspace
-              activeRole={sessionState.active_role}
-              onAskAi={(id) => handleOpenAssistant("incident", id)}
-            />
-          ) : (
-            <SettingsWorkspace
-              activeRole={sessionState.active_role}
-              currentUserId={sessionState.user.id}
-              onWorkspaceUpdated={async () => {
-                const me = await authApi.getMe();
-                setSessionState(me);
-              }}
-              onSignedOutAll={() => {
-                tokenStorage.clear();
-                setSessionState(null);
-                setSessionNotice("All sessions have been signed out.");
-              }}
-            />
-          )}
+            <Suspense
+              fallback={
+                <div className="space-y-4">
+                  <SkeletonCard rows={3} />
+                  <SkeletonCard rows={5} />
+                </div>
+              }
+            >
+              {activeSection === "overview" ? (
+                <OverviewWorkspace
+                  user={sessionState.user}
+                  activeWorkspace={sessionState.active_workspace}
+                  activeRole={sessionState.active_role}
+                  health={health}
+                  readiness={readiness}
+                  architecture={architecture}
+                  isLoading={isLoadingSystem}
+                  error={systemError}
+                  onRetry={() => void loadSystemStatus()}
+                  onNavigateModule={setActiveSection}
+                  onPivotThreatLookup={handlePivotToThreatLookup}
+                />
+              ) : activeSection === "url-analyzer" ? (
+                <UrlAnalyzerWorkspace
+                  activeRole={sessionState.active_role}
+                  workspaceId={wsId}
+                  prefillUrl={urlPrefill}
+                  onAskAi={(id) => handleOpenAssistant("url", id)}
+                  onLookupDomain={handlePivotToThreatLookup}
+                />
+              ) : activeSection === "file-analyzer" ? (
+                <FileAnalyzerWorkspace
+                  activeRole={sessionState.active_role}
+                  workspaceId={wsId}
+                  onAskAi={(id) => handleOpenAssistant("file", id)}
+                  onLookupHash={handlePivotToThreatLookup}
+                />
+              ) : activeSection === "email-intelligence" ? (
+                <EmailIntelligenceWorkspace
+                  activeRole={sessionState.active_role}
+                  workspaceId={wsId}
+                  onAskAi={(id) => handleOpenAssistant("email", id)}
+                  onInspectUrl={handlePivotToUrlLab}
+                />
+              ) : activeSection === "login-monitoring" ? (
+                <LoginMonitoringWorkspace
+                  activeRole={sessionState.active_role}
+                  workspaceId={wsId}
+                  onAskAi={(batchId) => handleOpenAssistant("login", batchId)}
+                  onLookupIp={handlePivotToThreatLookup}
+                />
+              ) : activeSection === "threat-intelligence" ? (
+                <ThreatIntelligenceWorkspace
+                  activeRole={sessionState.active_role}
+                  workspaceId={wsId}
+                  prefillLookup={threatLookupPrefill}
+                />
+              ) : activeSection === "ai-assistant" ? (
+                <AiAssistantWorkspace initialContext={assistantTarget} />
+              ) : activeSection === "incident-reports" ? (
+                <IncidentReportsWorkspace
+                  activeRole={sessionState.active_role}
+                  workspaceId={wsId}
+                  onAskAi={(id) => handleOpenAssistant("incident", id)}
+                />
+              ) : (
+                <SettingsWorkspace
+                  activeRole={sessionState.active_role}
+                  currentUserId={sessionState.user.id}
+                  onWorkspaceUpdated={async () => {
+                    const me = await authApi.getMe();
+                    setSessionState(me);
+                  }}
+                  onSignedOutAll={() => {
+                    tokenStorage.clear();
+                    setSessionState(null);
+                    setSessionNotice("All sessions have been signed out.");
+                  }}
+                />
+              )}
+            </Suspense>
         </motion.div>
-      </AnimatePresence>
+      </div>
     </AppShell>
   );
 }

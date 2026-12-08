@@ -1,4 +1,6 @@
 import {
+  Bookmark,
+  BookmarkCheck,
   CheckCircle2,
   Download,
   FileUp,
@@ -11,8 +13,10 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
+import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, threatsApi } from "../../lib/api";
+import { useEvidenceVault } from "../../lib/investigationStore";
 import type { RoleName } from "../../types/auth";
 import type {
   IocType,
@@ -25,6 +29,7 @@ import { ThreatGraphCanvas } from "./ThreatGraphCanvas";
 
 interface ThreatIntelligenceWorkspaceProps {
   activeRole: RoleName;
+  workspaceId?: string;
   prefillLookup?: { query: string; nonce: number } | null;
 }
 
@@ -48,8 +53,10 @@ function triggerDownload(blob: Blob, filename: string) {
 
 export function ThreatIntelligenceWorkspace({
   activeRole,
+  workspaceId = "",
   prefillLookup,
 }: ThreatIntelligenceWorkspaceProps) {
+  const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
   const [items, setItems] = useState<ThreatIndicatorItem[]>([]);
   const [graph, setGraph] = useState<ThreatGraphResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -668,16 +675,16 @@ export function ThreatIntelligenceWorkspace({
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="st-table-scroll mt-4">
           {loading ? (
-            <p className="py-4 text-xs text-slate-400">Loading IOC registry...</p>
+            <SkeletonTable rows={5} />
           ) : items.length === 0 ? (
             <p className="py-6 text-center text-xs text-slate-400">
               No threat indicators match the active filter.
             </p>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
+              <thead className="st-sticky-thead border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="py-2 pr-3">Type</th>
                   <th className="py-2 pr-3">Indicator Value</th>
@@ -727,6 +734,26 @@ export function ThreatIntelligenceWorkspace({
                     </td>
                     <td className="py-2.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            bookmarkEvidence({
+                              entityType: "ioc",
+                              entityId: item.id,
+                              title: `[${item.ioc_type.toUpperCase()}] ${item.ioc_value}`,
+                              subtitle: `${item.category} · ${item.source}`,
+                              severityOrVerdict: item.severity,
+                            })
+                          }
+                          title="Bookmark IOC to Evidence Vault"
+                          className="rounded-lg border border-slate-800 bg-[#06070a] p-1.5 text-cyan-300 hover:border-cyan-400/40"
+                        >
+                          {isBookmarked("ioc", item.id) ? (
+                            <BookmarkCheck className="h-3.5 w-3.5" />
+                          ) : (
+                            <Bookmark className="h-3.5 w-3.5" />
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => void runLookup(item.ioc_value)}
