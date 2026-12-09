@@ -15,8 +15,8 @@ interface ThreatGraphCanvasProps {
 const NODE_HEX: Record<string, string> = {
   workspace: "#22d3ee",
   module: "#10b981",
-  incident: "#f43f5e",
-  ioc: "#f59e0b",
+  incident: "#fb923c",
+  ioc: "#a3e635",
 };
 
 export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasProps) {
@@ -58,9 +58,8 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
     }
     const coords = new Map<string, { x: number; y: number }>();
     const nodeById = new Map<string, ThreatGraphNode>();
-    const center = { x: 320, y: 145 };
+    const center = { x: 380, y: 180 };
 
-    const nonWs = filteredGraph.nodes.filter((n) => n.node_type !== "workspace");
     filteredGraph.nodes.forEach((node) => {
       nodeById.set(node.id, node);
       if (node.node_type === "workspace") {
@@ -68,15 +67,27 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
       }
     });
 
-    nonWs.forEach((node, idx) => {
-      const angle = (idx / Math.max(1, nonWs.length)) * Math.PI * 2 - Math.PI / 2;
-      const rx = node.node_type === "module" ? 105 : node.node_type === "incident" ? 185 : 255;
-      const ry = node.node_type === "module" ? 55 : node.node_type === "incident" ? 90 : 118;
-      coords.set(node.id, {
-        x: center.x + Math.cos(angle) * rx,
-        y: center.y + Math.sin(angle) * ry,
+    const ringSpecs: Array<{
+      type: ThreatGraphNode["node_type"];
+      rx: number;
+      ry: number;
+      phase: number;
+    }> = [
+      { type: "module", rx: 120, ry: 74, phase: -Math.PI / 2 },
+      { type: "incident", rx: 225, ry: 118, phase: -Math.PI / 2 + 0.38 },
+      { type: "ioc", rx: 322, ry: 150, phase: -Math.PI / 2 + 0.19 },
+    ];
+
+    for (const spec of ringSpecs) {
+      const group = filteredGraph.nodes.filter((n) => n.node_type === spec.type);
+      group.forEach((node, idx) => {
+        const angle = (idx / Math.max(1, group.length)) * Math.PI * 2 + spec.phase;
+        coords.set(node.id, {
+          x: center.x + Math.cos(angle) * spec.rx,
+          y: center.y + Math.sin(angle) * spec.ry,
+        });
       });
-    });
+    }
 
     return { coords, nodeById };
   }, [filteredGraph]);
@@ -111,7 +122,7 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
 
   if (!filteredGraph || filteredGraph.nodes.length === 0) {
     return (
-      <div className="flex h-60 items-center justify-center rounded-xl border border-slate-800/80 bg-[#05070b] text-xs text-slate-400">
+      <div className="flex h-60 items-center justify-center rounded-lg border border-slate-800/80 bg-[#05070b] text-xs text-slate-400">
         No correlated threat topology nodes recorded yet.
       </div>
     );
@@ -121,22 +132,22 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 text-slate-300">
-          <Network className="h-4 w-4 text-cyan-300" />
-          <span>
+          <Network className="h-4 w-4 text-cyan-400" />
+          <span className="font-mono text-[11px]">
             {filteredGraph.nodes.length} entity node(s) · {filteredGraph.edges.length} correlation
             edge(s)
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex rounded-lg border border-slate-800 bg-[#05070b] p-0.5 text-[11px]">
+          <div className="inline-flex rounded-md border border-slate-800 bg-[#05070b] p-0.5 text-[11px]">
             {(["all", "incident", "ioc"] as const).map((f) => (
               <button
                 key={f}
                 type="button"
                 onClick={() => setNodeFilter(f)}
                 className={cn(
-                  "rounded-md px-2 py-0.5 capitalize transition",
+                  "rounded px-2 py-0.5 capitalize transition",
                   nodeFilter === f ? "bg-slate-800 text-slate-100" : "text-slate-400",
                 )}
               >
@@ -145,18 +156,18 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
             ))}
           </div>
 
-          <Badge tone="blue">Workspace</Badge>
+          <Badge tone="cyan">Workspace</Badge>
           <Badge tone="emerald">Module</Badge>
-          <Badge tone="red">Incident</Badge>
-          <Badge tone="amber">IOC</Badge>
+          <Badge tone="orange">Incident</Badge>
+          <Badge tone="lime">IOC</Badge>
 
           {!webglUnavailable ? (
-            <div className="ml-1 inline-flex rounded-lg border border-slate-800 bg-[#05070b] p-0.5 text-[11px]">
+            <div className="ml-1 inline-flex rounded-md border border-slate-800 bg-[#05070b] p-0.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => setViewMode("3d")}
                 className={cn(
-                  "rounded-md px-2 py-0.5 font-medium",
+                  "rounded px-2 py-0.5 font-medium transition",
                   viewMode === "3d" ? "bg-emerald-500 text-slate-950" : "text-slate-400",
                 )}
               >
@@ -166,7 +177,7 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
                 type="button"
                 onClick={() => setViewMode("2d")}
                 className={cn(
-                  "rounded-md px-2 py-0.5 font-medium",
+                  "rounded px-2 py-0.5 font-medium transition",
                   viewMode === "2d" ? "bg-emerald-500 text-slate-950" : "text-slate-400",
                 )}
               >
@@ -179,12 +190,12 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
 
       {effectiveMode === "2d" ? (
         <div className="grid gap-3 lg:grid-cols-3">
-          <div className="rounded-xl border border-slate-800/80 bg-[#05070b] p-3 lg:col-span-2">
+          <div className="min-w-0 rounded-lg border border-slate-800/80 bg-[#05070b] p-3 lg:col-span-2">
             <svg
-              viewBox="0 0 640 290"
+              viewBox="0 0 760 360"
               role="img"
               aria-label="Interactive 2D Threat Relationship Topology"
-              className="h-[260px] w-full"
+              className="h-[300px] w-full"
             >
               {filteredGraph.edges.map((edge, idx) => {
                 const p1 = layout2d.coords.get(edge.source);
@@ -204,7 +215,7 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
                     fill="none"
                     stroke={highlighted ? "#22d3ee" : "#334155"}
                     strokeWidth={highlighted ? 2 : 1}
-                    strokeOpacity={highlighted ? 0.95 : 0.65}
+                    strokeOpacity={highlighted ? 0.95 : 0.6}
                   />
                 );
               })}
@@ -239,11 +250,14 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
                       x={pt.x}
                       y={pt.y + radius + 13}
                       textAnchor="middle"
-                      fill="#cbd5e1"
-                      fontSize="9"
+                      fill="#e2e8f0"
+                      stroke="#05070b"
+                      strokeWidth="4"
+                      paintOrder="stroke"
+                      fontSize="10"
                       fontFamily="monospace"
                     >
-                      {node.label.slice(0, 20)}
+                      {node.label.slice(0, 17)}
                     </text>
                   </g>
                 );
@@ -251,17 +265,17 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
             </svg>
           </div>
 
-          <div className="rounded-xl border border-slate-800/80 bg-[#05070b] p-3 text-xs">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded-lg border border-slate-800/80 bg-[#05070b] p-3.5 text-xs">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500">
               Selected Node Inspector
             </p>
             {selectedNode ? (
-              <div className="mt-2 space-y-2.5">
+              <div className="mt-2.5 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge tone="blue">{selectedNode.node_type}</Badge>
+                  <Badge tone="cyan">{selectedNode.node_type}</Badge>
                   <Badge tone="neutral">{selectedNode.subtype}</Badge>
                   {selectedNode.risk_score !== null ? (
-                    <Badge tone={selectedNode.risk_score >= 65 ? "red" : "amber"}>
+                    <Badge tone={selectedNode.risk_score >= 65 ? "red" : "orange"}>
                       Risk {selectedNode.risk_score}
                     </Badge>
                   ) : null}
@@ -274,7 +288,7 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
                   <button
                     type="button"
                     onClick={() => onInspectNode(selectedNode.label)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                    className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:bg-cyan-500/20"
                   >
                     <Search className="h-3 w-3" />
                     <span>Pivot Lookup</span>
@@ -282,7 +296,7 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
                 ) : null}
 
                 <div className="border-t border-slate-800/80 pt-2">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
                     Connected Entities ({connectedNeighbors.length})
                   </p>
                   <ul className="mt-1.5 max-h-28 space-y-1 overflow-y-auto">
@@ -294,7 +308,7 @@ export function ThreatGraphCanvas({ graph, onInspectNode }: ThreatGraphCanvasPro
                         <button
                           type="button"
                           onClick={() => setSelectedNodeId(item.node.id)}
-                          className="truncate font-mono text-sky-300 hover:underline"
+                          className="truncate font-mono text-cyan-300 hover:underline"
                         >
                           {item.node.label}
                         </button>

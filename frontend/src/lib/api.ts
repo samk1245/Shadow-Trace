@@ -263,9 +263,25 @@ async function requestJson<T>(path: string, options: RequestOptions = {}): Promi
   }
 
   if (!result.ok) {
-    const errPayload = result.payload as { error?: { message?: string; code?: string } } | null;
-    const errorMessage =
+    const errPayload = result.payload as {
+      error?: {
+        message?: string;
+        code?: string;
+        details?: Array<{ loc?: Array<string | number>; msg?: string }> | Record<string, unknown>;
+      };
+    } | null;
+    let errorMessage =
       errPayload?.error?.message ?? `Request to ${path} failed with HTTP ${result.status}.`;
+    if (Array.isArray(errPayload?.error?.details) && errPayload.error.details.length > 0) {
+      const first = errPayload.error.details[0];
+      if (first?.msg) {
+        const field = Array.isArray(first.loc)
+          ? String(first.loc[first.loc.length - 1] ?? "")
+          : "";
+        const cleanMsg = first.msg.replace(/^Value error,\s*/i, "");
+        errorMessage = field ? `${field}: ${cleanMsg}` : cleanMsg;
+      }
+    }
     const errorCode = errPayload?.error?.code ?? "http_error";
     throw new ApiClientError(errorMessage, result.status, errorCode);
   }

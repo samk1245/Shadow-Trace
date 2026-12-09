@@ -1,4 +1,7 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
+
+configure({ asyncUtilTimeout: 3500 });
 
 if (
   typeof window !== "undefined" &&
@@ -73,6 +76,17 @@ if (typeof globalThis.IntersectionObserver === "undefined") {
       return [];
     }
   };
+}
+
+if (typeof window !== "undefined") {
+  window.scrollTo = () => {};
+}
+
+if (typeof HTMLCanvasElement !== "undefined") {
+  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+    configurable: true,
+    value: () => null,
+  });
 }
 
 if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {

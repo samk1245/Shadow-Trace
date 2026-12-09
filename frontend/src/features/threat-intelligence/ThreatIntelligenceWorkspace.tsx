@@ -1,3 +1,4 @@
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Bookmark,
   BookmarkCheck,
@@ -11,8 +12,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { TextReveal } from "../../components/ui/AnimatedText";
 import { Badge } from "../../components/ui/Badge";
-import { Card } from "../../components/ui/Card";
 import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, threatsApi } from "../../lib/api";
@@ -33,9 +34,9 @@ interface ThreatIntelligenceWorkspaceProps {
   prefillLookup?: { query: string; nonce: number } | null;
 }
 
-const SEVERITY_TONE: Record<SeverityLevel, "neutral" | "amber" | "red"> = {
+const SEVERITY_TONE: Record<SeverityLevel, "neutral" | "orange" | "red"> = {
   low: "neutral",
-  medium: "amber",
+  medium: "orange",
   high: "red",
   critical: "red",
 };
@@ -56,6 +57,7 @@ export function ThreatIntelligenceWorkspace({
   workspaceId = "",
   prefillLookup,
 }: ThreatIntelligenceWorkspaceProps) {
+  const prefersReduced = useReducedMotion();
   const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
   const [items, setItems] = useState<ThreatIndicatorItem[]>([]);
   const [graph, setGraph] = useState<ThreatGraphResponse | null>(null);
@@ -71,7 +73,6 @@ export function ThreatIntelligenceWorkspace({
   const [totalPages, setTotalPages] = useState(0);
   const [totalItems, setTotalItems] = useState(0);
 
-  // Manual IOC modal/panel state
   const [showAddForm, setShowAddForm] = useState(false);
   const [newType, setNewType] = useState<IocType>("domain");
   const [newValue, setNewValue] = useState("");
@@ -82,14 +83,12 @@ export function ThreatIntelligenceWorkspace({
   const [newConfirmed, setNewConfirmed] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
 
-  // Bulk Import panel state
   const [showImportForm, setShowImportForm] = useState(false);
   const [bulkLines, setBulkLines] = useState("");
   const [bulkSeverity, setBulkSeverity] = useState<SeverityLevel>("high");
   const [bulkCategory, setBulkCategory] = useState("imported_intel");
   const [bulkConfirmed, setBulkConfirmed] = useState(false);
 
-  // Cross-Module Pivot Lookup state
   const [lookupInput, setLookupInput] = useState("");
   const [lookupResult, setLookupResult] = useState<ThreatLookupResponse | null>(null);
   const [lookupBusy, setLookupBusy] = useState(false);
@@ -288,31 +287,36 @@ export function ThreatIntelligenceWorkspace({
   }
 
   return (
-    <div className="space-y-6">
-      <Card elevated>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="emerald">Phase 7 Active</Badge>
-              <Badge tone="blue">{totalItems} Workspace IOCs</Badge>
+    <div className="min-w-0 space-y-8">
+      {/* Open Command Header + Action Toolbar */}
+      <section className="space-y-5 border-b border-slate-800/80 pb-7">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0 space-y-2">
+            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-cyan-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+              <span>{totalItems} Workspace IOCs · Correlation & Topology</span>
             </div>
-            <h2 className="mt-2 font-[var(--font-display)] text-2xl font-semibold tracking-tight text-slate-50">
-              Threat Intelligence & IOC Center
-            </h2>
-            <p className="mt-1 text-xs text-slate-400">
+            <TextReveal
+              as="h2"
+              text="Threat Intelligence & IOC Center"
+              accent="cyan-sheen"
+              variant="slide-right"
+              className="font-[var(--font-display)] text-2xl font-bold tracking-tight sm:text-3xl"
+            />
+            <p className="max-w-2xl text-xs leading-relaxed text-slate-400">
               Centralizes correlated URLs, SHA-256 hashes, phishing senders, and anomalous login
-              IPs with provenance separation, 3D relationship topology, and sanitized exports.
+              IPs with strict provenance tagging and 3D relationship topology.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0">
             {canWrite ? (
               <>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={() => void handleCorrelate()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-500/20 disabled:opacity-50"
                 >
                   <GitMerge className="h-3.5 w-3.5" />
                   <span>Run Correlation</span>
@@ -323,7 +327,7 @@ export function ThreatIntelligenceWorkspace({
                     setShowAddForm((prev) => !prev);
                     setShowImportForm(false);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Add IOC</span>
@@ -334,7 +338,7 @@ export function ThreatIntelligenceWorkspace({
                     setShowImportForm((prev) => !prev);
                     setShowAddForm(false);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
                 >
                   <FileUp className="h-3.5 w-3.5" />
                   <span>Bulk Import</span>
@@ -342,183 +346,194 @@ export function ThreatIntelligenceWorkspace({
               </>
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => void handleExport("csv")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-[#06070a] px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-700"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Export CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleExport("json")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-[#06070a] px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-700"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>JSON</span>
-            </button>
+            <div className="inline-flex overflow-hidden rounded-lg border border-slate-800 bg-[#080c13]">
+              <button
+                type="button"
+                onClick={() => void handleExport("csv")}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap border-r border-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800/40"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExport("json")}
+                className="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800/40"
+              >
+                <span>JSON</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        {showAddForm && canWrite ? (
-          <form
-            onSubmit={(e) => void handleCreateIoc(e)}
-            className="mt-5 grid gap-3 rounded-2xl border border-slate-800 bg-[#06070a] p-4 sm:grid-cols-2 lg:grid-cols-4"
-          >
-            <select
-              aria-label="IOC Type"
-              value={newType}
-              onChange={(e) => setNewType(e.target.value as IocType)}
-              className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-2 text-xs text-slate-100"
+        <AnimatePresence>
+          {showAddForm && canWrite ? (
+            <motion.form
+              initial={prefersReduced ? false : { opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22 }}
+              onSubmit={(e) => void handleCreateIoc(e)}
+              className="grid gap-3 overflow-hidden rounded-xl border border-slate-800 bg-[#070b12] p-4 sm:grid-cols-2 lg:grid-cols-4"
             >
-              <option value="domain">Domain</option>
-              <option value="url">URL</option>
-              <option value="ip">IP Address</option>
-              <option value="sha256">SHA-256 Hash</option>
-              <option value="email">Email Address</option>
-            </select>
-
-            <input
-              type="text"
-              required
-              value={newValue}
-              onChange={(e) => setNewValue(e.target.value)}
-              placeholder="Indicator value (e.g. evil-domain.tk)"
-              className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-2 font-mono text-xs text-slate-100 lg:col-span-2"
-            />
-
-            <select
-              aria-label="IOC Severity"
-              value={newSeverity}
-              onChange={(e) => setNewSeverity(e.target.value as SeverityLevel)}
-              className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-2 text-xs text-slate-100"
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
-            </select>
-
-            <input
-              type="text"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              placeholder="Category"
-              className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-2 text-xs text-slate-100"
-            />
-
-            <input
-              type="text"
-              value={newTags}
-              onChange={(e) => setNewTags(e.target.value)}
-              placeholder="Tags (comma-separated)"
-              className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-2 text-xs text-slate-100"
-            />
-
-            <input
-              type="text"
-              value={newNotes}
-              onChange={(e) => setNewNotes(e.target.value)}
-              placeholder="Analyst notes (optional)"
-              className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-2 text-xs text-slate-100"
-            />
-
-            <div className="flex items-center justify-between gap-2">
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={newConfirmed}
-                  onChange={(e) => setNewConfirmed(e.target.checked)}
-                />
-                <span>Confirmed</span>
-              </label>
-              <button
-                type="submit"
-                disabled={busyAction}
-                className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              <select
+                aria-label="IOC Type"
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as IocType)}
+                className="rounded-lg border border-slate-800 bg-[#0c111a] px-3 py-2 text-xs text-slate-100"
               >
-                Save IOC
-              </button>
-            </div>
-          </form>
-        ) : null}
+                <option value="domain">Domain</option>
+                <option value="url">URL</option>
+                <option value="ip">IP Address</option>
+                <option value="sha256">SHA-256 Hash</option>
+                <option value="email">Email Address</option>
+              </select>
 
-        {showImportForm && canWrite ? (
-          <form
-            onSubmit={(e) => void handleBulkImport(e)}
-            className="mt-5 space-y-3 rounded-2xl border border-slate-800 bg-[#06070a] p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-slate-200">
-                Bulk Import Mixed IOCs (Auto-classifies IP, Domain, URL, Email, SHA-256)
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setBulkLines(
-                    "185.220.101.45\nevil-relay.tk\nhttps://login.verify-account.tk/auth\nalerts@mail-verify-portal.tk",
-                  )
-                }
-                className="rounded-lg border border-slate-800 px-2.5 py-1 font-mono text-[11px] text-sky-300 hover:border-sky-500/40"
+              <input
+                type="text"
+                required
+                value={newValue}
+                onChange={(e) => setNewValue(e.target.value)}
+                placeholder="Indicator value (e.g. evil-domain.tk)"
+                className="rounded-lg border border-slate-800 bg-[#0c111a] px-3 py-2 font-mono text-xs text-slate-100 lg:col-span-2"
+              />
+
+              <select
+                aria-label="IOC Severity"
+                value={newSeverity}
+                onChange={(e) => setNewSeverity(e.target.value as SeverityLevel)}
+                className="rounded-lg border border-slate-800 bg-[#0c111a] px-3 py-2 text-xs text-slate-100"
               >
-                Load Sample Feed
-              </button>
-            </div>
-            <textarea
-              rows={4}
-              required
-              value={bulkLines}
-              onChange={(e) => setBulkLines(e.target.value)}
-              placeholder="Paste IPs, domains, URLs, emails, or SHA-256 hashes (one per line or comma-separated)..."
-              className="w-full rounded-xl border border-slate-800 bg-[#0d1017] p-3 font-mono text-xs text-slate-100"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={bulkCategory}
-                  onChange={(e) => setBulkCategory(e.target.value)}
-                  placeholder="Category"
-                  className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-1.5 text-slate-100"
-                />
-                <select
-                  aria-label="Bulk import default severity"
-                  value={bulkSeverity}
-                  onChange={(e) => setBulkSeverity(e.target.value as SeverityLevel)}
-                  className="rounded-xl border border-slate-800 bg-[#0d1017] px-3 py-1.5 text-slate-100"
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="critical">Critical</option>
-                </select>
-                <label className="inline-flex items-center gap-1.5 text-slate-300">
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+
+              <input
+                type="text"
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value)}
+                placeholder="Category"
+                className="rounded-lg border border-slate-800 bg-[#0c111a] px-3 py-2 text-xs text-slate-100"
+              />
+
+              <input
+                type="text"
+                value={newTags}
+                onChange={(e) => setNewTags(e.target.value)}
+                placeholder="Tags (comma-separated)"
+                className="rounded-lg border border-slate-800 bg-[#0c111a] px-3 py-2 text-xs text-slate-100"
+              />
+
+              <input
+                type="text"
+                value={newNotes}
+                onChange={(e) => setNewNotes(e.target.value)}
+                placeholder="Analyst notes (optional)"
+                className="rounded-lg border border-slate-800 bg-[#0c111a] px-3 py-2 text-xs text-slate-100"
+              />
+
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-300">
                   <input
                     type="checkbox"
-                    checked={bulkConfirmed}
-                    onChange={(e) => setBulkConfirmed(e.target.checked)}
+                    checked={newConfirmed}
+                    onChange={(e) => setNewConfirmed(e.target.checked)}
                   />
-                  <span>Confirmed Malicious</span>
+                  <span>Confirmed</span>
                 </label>
+                <button
+                  type="submit"
+                  disabled={busyAction}
+                  className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                >
+                  Save IOC
+                </button>
               </div>
-              <button
-                type="submit"
-                disabled={busyAction || !bulkLines.trim()}
-                className="rounded-xl bg-emerald-500 px-4 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-              >
-                Import IOCs
-              </button>
-            </div>
-          </form>
-        ) : null}
-      </Card>
+            </motion.form>
+          ) : null}
+
+          {showImportForm && canWrite ? (
+            <motion.form
+              initial={prefersReduced ? false : { opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22 }}
+              onSubmit={(e) => void handleBulkImport(e)}
+              className="space-y-3 overflow-hidden rounded-xl border border-slate-800 bg-[#070b12] p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-200">
+                  Bulk Import Mixed IOCs (Auto-classifies IP, Domain, URL, Email, SHA-256)
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBulkLines(
+                      "185.220.101.45\nevil-relay.tk\nhttps://login.verify-account.tk/auth\nalerts@mail-verify-portal.tk",
+                    )
+                  }
+                  className="rounded-md border border-slate-800 px-2.5 py-1 font-mono text-[11px] text-cyan-300 hover:border-cyan-400/40"
+                >
+                  Load Sample Feed
+                </button>
+              </div>
+              <textarea
+                rows={4}
+                required
+                value={bulkLines}
+                onChange={(e) => setBulkLines(e.target.value)}
+                placeholder="Paste IPs, domains, URLs, emails, or SHA-256 hashes (one per line or comma-separated)..."
+                className="w-full rounded-lg border border-slate-800 bg-[#0c111a] p-3 font-mono text-xs text-slate-100"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={bulkCategory}
+                    onChange={(e) => setBulkCategory(e.target.value)}
+                    placeholder="Category"
+                    className="rounded-lg border border-slate-800 bg-[#0c111a] px-3 py-1.5 text-slate-100"
+                  />
+                  <select
+                    aria-label="Bulk import default severity"
+                    value={bulkSeverity}
+                    onChange={(e) => setBulkSeverity(e.target.value as SeverityLevel)}
+                    className="rounded-lg border border-slate-800 bg-[#0c111a] px-3 py-1.5 text-slate-100"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical</option>
+                  </select>
+                  <label className="inline-flex items-center gap-1.5 text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={bulkConfirmed}
+                      onChange={(e) => setBulkConfirmed(e.target.checked)}
+                    />
+                    <span>Confirmed Malicious</span>
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busyAction || !bulkLines.trim()}
+                  className="rounded-lg bg-emerald-500 px-4 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  Import IOCs
+                </button>
+              </div>
+            </motion.form>
+          ) : null}
+        </AnimatePresence>
+      </section>
 
       {notice ? <StatusBanner variant="success" title="Threat Correlation" description={notice} /> : null}
       {error ? <StatusBanner variant="error" title="Threat Intel Notice" description={error} /> : null}
 
       {/* Cross-Module Investigation Pivot */}
-      <Card>
+      <div className="st-panel rounded-xl p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
@@ -542,12 +557,12 @@ export function ThreatIntelligenceWorkspace({
               onChange={(e) => setLookupInput(e.target.value)}
               placeholder="e.g. verify-account.tk or 185.220.101.45"
               aria-label="Cross-module lookup query"
-              className="w-60 rounded-xl border border-slate-800 bg-[#06070a] px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              className="w-64 rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-none"
             />
             <button
               type="submit"
               disabled={lookupBusy || lookupInput.trim().length < 2}
-              className="inline-flex items-center gap-1 rounded-xl bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg bg-cyan-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-cyan-300 disabled:opacity-50"
             >
               <Search className="h-3.5 w-3.5" />
               <span>{lookupBusy ? "Searching..." : "Run Lookup"}</span>
@@ -556,7 +571,7 @@ export function ThreatIntelligenceWorkspace({
         </div>
 
         {lookupResult ? (
-          <div className="mt-4 space-y-2 border-t border-slate-800/80 pt-3 text-xs">
+          <div className="mt-4 space-y-3 border-t border-slate-800/80 pt-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-slate-300">
                 Pivot &ldquo;{lookupResult.query}&rdquo; · {lookupResult.total_matches} match(es)
@@ -564,7 +579,7 @@ export function ThreatIntelligenceWorkspace({
               <div className="flex flex-wrap gap-1.5">
                 {Object.entries(lookupResult.matches_by_module).map(([mod, cnt]) =>
                   cnt > 0 ? (
-                    <Badge key={mod} tone="blue">
+                    <Badge key={mod} tone="cyan">
                       {mod}: {cnt}
                     </Badge>
                   ) : null,
@@ -574,17 +589,17 @@ export function ThreatIntelligenceWorkspace({
             {lookupResult.matches.length === 0 ? (
               <p className="text-slate-400">No cross-module sightings found for this query.</p>
             ) : (
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 {lookupResult.matches.slice(0, 8).map((m) => (
                   <div
                     key={`${m.module}-${m.record_id}-${m.title}`}
-                    className="rounded-xl border border-slate-800 bg-[#06070a] p-2.5"
+                    className="rounded-lg border border-slate-800 border-l-2 border-l-emerald-400/70 bg-[#06090f] p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <Badge tone="emerald">{m.module.toUpperCase()}</Badge>
-                      <Badge tone="amber">{m.severity_or_verdict}</Badge>
+                      <Badge tone="orange">{m.severity_or_verdict}</Badge>
                     </div>
-                    <p className="mt-1 truncate font-mono text-[11px] font-medium text-slate-100">
+                    <p className="mt-1.5 truncate font-mono text-[11px] font-semibold text-slate-100">
                       {m.title}
                     </p>
                     <p className="truncate text-[10px] text-slate-400">{m.subtitle}</p>
@@ -594,10 +609,10 @@ export function ThreatIntelligenceWorkspace({
             )}
           </div>
         ) : null}
-      </Card>
+      </div>
 
-      {/* 3D Threat Topology */}
-      <Card>
+      {/* 3D & 2D Threat Topology */}
+      <div className="st-panel rounded-xl p-5">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Radar className="h-4 w-4 text-emerald-400" />
@@ -605,13 +620,13 @@ export function ThreatIntelligenceWorkspace({
               Interactive 3D & 2D Threat Relationship Topology
             </h3>
           </div>
-          <span className="font-mono text-[11px] text-slate-400">Three.js WebGL / SVG</span>
+          <span className="font-mono text-[11px] text-slate-500">Three.js WebGL / SVG</span>
         </div>
         <ThreatGraphCanvas graph={graph} onInspectNode={(q) => void runLookup(q)} />
-      </Card>
+      </div>
 
       {/* Filter & IOC Table */}
-      <Card>
+      <div className="st-panel rounded-xl p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
@@ -623,7 +638,7 @@ export function ThreatIntelligenceWorkspace({
                 setPage(1);
               }}
               placeholder="Search IOC values, categories, or notes..."
-              className="w-full rounded-xl border border-slate-800 bg-[#06070a] py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-800 bg-[#06090f] py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
           </div>
 
@@ -635,7 +650,7 @@ export function ThreatIntelligenceWorkspace({
                 setIocType(e.target.value as IocType | "");
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-800 bg-[#06070a] px-3 py-2 text-slate-200"
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-slate-200"
             >
               <option value="">All Types</option>
               <option value="url">URL</option>
@@ -652,7 +667,7 @@ export function ThreatIntelligenceWorkspace({
                 setSeverity(e.target.value as SeverityLevel | "");
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-800 bg-[#06070a] px-3 py-2 text-slate-200"
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-slate-200"
             >
               <option value="">All Severities</option>
               <option value="critical">Critical</option>
@@ -661,7 +676,7 @@ export function ThreatIntelligenceWorkspace({
               <option value="low">Low</option>
             </select>
 
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800 bg-[#06070a] px-3 py-2 text-slate-300">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-slate-300">
               <input
                 type="checkbox"
                 checked={confirmedOnly}
@@ -696,7 +711,7 @@ export function ThreatIntelligenceWorkspace({
               </thead>
               <tbody className="divide-y divide-slate-800/70">
                 {items.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-900/40">
+                  <tr key={item.id} className="transition-colors hover:bg-slate-900/40">
                     <td className="py-2.5 pr-3">
                       <Badge tone="neutral">{item.ioc_type.toUpperCase()}</Badge>
                     </td>
@@ -711,7 +726,7 @@ export function ThreatIntelligenceWorkspace({
                           onChange={(e) =>
                             void handleSeverityChange(item, e.target.value as SeverityLevel)
                           }
-                          className="rounded-lg border border-slate-800 bg-[#06070a] px-2 py-0.5 text-[11px] text-slate-200"
+                          className="rounded-md border border-slate-800 bg-[#06090f] px-2 py-0.5 text-[11px] text-slate-200"
                         >
                           <option value="low">low ({Math.round(item.confidence * 100)}%)</option>
                           <option value="medium">medium ({Math.round(item.confidence * 100)}%)</option>
@@ -725,7 +740,7 @@ export function ThreatIntelligenceWorkspace({
                       )}
                     </td>
                     <td className="py-2.5 pr-3">
-                      <Badge tone={item.is_confirmed_malicious ? "red" : "blue"}>
+                      <Badge tone={item.is_confirmed_malicious ? "red" : "cyan"}>
                         {item.is_confirmed_malicious ? "Confirmed" : item.source}
                       </Badge>
                     </td>
@@ -746,7 +761,7 @@ export function ThreatIntelligenceWorkspace({
                             })
                           }
                           title="Bookmark IOC to Evidence Vault"
-                          className="rounded-lg border border-slate-800 bg-[#06070a] p-1.5 text-cyan-300 hover:border-cyan-400/40"
+                          className="rounded-md border border-slate-800 bg-[#06090f] p-1.5 text-cyan-300 hover:border-cyan-400/40"
                         >
                           {isBookmarked("ioc", item.id) ? (
                             <BookmarkCheck className="h-3.5 w-3.5" />
@@ -758,7 +773,7 @@ export function ThreatIntelligenceWorkspace({
                           type="button"
                           onClick={() => void runLookup(item.ioc_value)}
                           title="Pivot across workspace"
-                          className="rounded-lg border border-slate-800 bg-[#06070a] p-1.5 text-sky-300 hover:border-sky-500/40"
+                          className="rounded-md border border-slate-800 bg-[#06090f] p-1.5 text-cyan-300 hover:border-cyan-400/40"
                         >
                           <Search className="h-3.5 w-3.5" />
                         </button>
@@ -767,7 +782,7 @@ export function ThreatIntelligenceWorkspace({
                             type="button"
                             onClick={() => void handleToggleConfirmed(item)}
                             title="Toggle confirmed malicious"
-                            className="rounded-lg border border-slate-800 bg-[#06070a] p-1.5 text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300"
+                            className="rounded-md border border-slate-800 bg-[#06090f] p-1.5 text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                           </button>
@@ -777,7 +792,7 @@ export function ThreatIntelligenceWorkspace({
                             type="button"
                             onClick={() => void handleDelete(item.id)}
                             title="Delete IOC"
-                            className="rounded-lg border border-slate-800 bg-[#06070a] p-1.5 text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
+                            className="rounded-md border border-slate-800 bg-[#06090f] p-1.5 text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -797,7 +812,7 @@ export function ThreatIntelligenceWorkspace({
               type="button"
               disabled={page <= 1}
               onClick={() => setPage((p) => p - 1)}
-              className="rounded-lg border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
+              className="rounded-md border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
             >
               Previous
             </button>
@@ -808,13 +823,13 @@ export function ThreatIntelligenceWorkspace({
               type="button"
               disabled={page >= totalPages}
               onClick={() => setPage((p) => p + 1)}
-              className="rounded-lg border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
+              className="rounded-md border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
             >
               Next
             </button>
           </div>
         ) : null}
-      </Card>
+      </div>
     </div>
   );
 }

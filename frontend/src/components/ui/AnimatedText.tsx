@@ -1,6 +1,16 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
+
+type GradientStyle = "none" | "full" | "emerald-lime" | "cyan-sheen" | "ember";
+
+const GRADIENT_CLASS: Record<GradientStyle, string> = {
+  none: "",
+  full: "st-gradient-text",
+  "emerald-lime": "st-gradient-emerald-lime",
+  "cyan-sheen": "st-gradient-cyan-sheen",
+  ember: "st-gradient-ember",
+};
 
 interface TextRevealProps {
   text: string;
@@ -8,73 +18,112 @@ interface TextRevealProps {
   as?: "h1" | "h2" | "h3" | "p" | "span";
   staggerMs?: number;
   gradient?: boolean;
+  accent?: GradientStyle;
   splitWords?: boolean;
+  variant?: "clip-up" | "word-slide" | "letter-stagger" | "slide-right";
 }
 
-export function TextReveal({
+export const TextReveal = memo(function TextReveal({
   text,
   className,
   as = "h1",
-  staggerMs = 45,
+  staggerMs = 42,
   gradient = false,
+  accent,
   splitWords = false,
+  variant,
 }: TextRevealProps) {
   const prefersReduced = useReducedMotion();
   const Tag = as;
+  const resolvedAccent: GradientStyle = accent ?? (gradient ? "full" : "none");
+  const gradientCls = GRADIENT_CLASS[resolvedAccent];
+  const resolvedVariant = variant ?? (splitWords ? "word-slide" : "clip-up");
 
   if (prefersReduced) {
-    return <Tag className={cn(gradient && "st-gradient-text", className)}>{text}</Tag>;
+    return <Tag className={cn(gradientCls, className)}>{text}</Tag>;
   }
 
-  if (!splitWords) {
-    const revealProps = {
-      initial: { opacity: 0, y: 14, rotateX: -20, filter: "brightness(0.55)" },
-      animate: { opacity: 1, y: 0, rotateX: 0, filter: "brightness(1)" },
-      transition: { duration: 0.48, ease: [0.22, 1, 0.36, 1] as const },
-      className: cn("inline-block will-change-transform", gradient && "st-gradient-text", className),
-    };
-    const headingNode =
-      as === "h1" ? (
-        <motion.h1 {...revealProps}>{text}</motion.h1>
-      ) : as === "h2" ? (
-        <motion.h2 {...revealProps}>{text}</motion.h2>
-      ) : as === "h3" ? (
-        <motion.h3 {...revealProps}>{text}</motion.h3>
-      ) : as === "p" ? (
-        <motion.p {...revealProps}>{text}</motion.p>
-      ) : (
-        <motion.span {...revealProps}>{text}</motion.span>
-      );
-
-    return <span className="st-perspective block">{headingNode}</span>;
-  }
-
-  const words = text.split(" ");
-
-  return (
-    <Tag className={cn("st-perspective inline-block", className)} aria-label={text}>
-      {words.map((word, idx) => (
-        <span key={`${word}-${idx}`}>
-          <span className="inline-block overflow-hidden align-bottom">
+  if (resolvedVariant === "letter-stagger") {
+    const chars = Array.from(text);
+    return (
+      <Tag className={cn("inline-block", gradientCls, className)}>
+        {chars.map((char, idx) =>
+          char === " " ? (
+            " "
+          ) : (
             <motion.span
-              initial={{ opacity: 0, y: 18, rotateX: -28, filter: "brightness(0.55)" }}
-              animate={{ opacity: 1, y: 0, rotateX: 0, filter: "brightness(1)" }}
+              key={`${char}-${idx}`}
+              initial={{ opacity: 0, y: 12, filter: "brightness(0.55)" }}
+              animate={{ opacity: 1, y: 0, filter: "brightness(1)" }}
               transition={{
-                duration: 0.48,
-                delay: idx * (staggerMs / 1000),
+                duration: 0.36,
+                delay: idx * (Math.min(staggerMs, 26) / 1000),
                 ease: [0.22, 1, 0.36, 1],
               }}
-              className={cn("inline-block will-change-transform", gradient && "st-gradient-text")}
+              className="inline-block will-change-transform"
             >
-              {word}
+              {char}
             </motion.span>
+          ),
+        )}
+      </Tag>
+    );
+  }
+
+  if (resolvedVariant === "word-slide") {
+    const words = text.split(" ");
+    return (
+      <Tag className={cn("st-perspective inline-block", className)}>
+        {words.map((word, idx) => (
+          <span key={`${word}-${idx}`}>
+            <span className="inline-block overflow-hidden align-bottom">
+              <motion.span
+                initial={{ opacity: 0, y: 20, rotateX: -24, filter: "brightness(0.6)" }}
+                animate={{ opacity: 1, y: 0, rotateX: 0, filter: "brightness(1)" }}
+                transition={{
+                  duration: 0.5,
+                  delay: idx * (staggerMs / 1000),
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className={cn("inline-block will-change-transform", gradientCls)}
+              >
+                {word}
+              </motion.span>
+            </span>
+            {idx < words.length - 1 ? " " : ""}
           </span>
-          {idx < words.length - 1 ? " " : ""}
-        </span>
-      ))}
-    </Tag>
-  );
-}
+        ))}
+      </Tag>
+    );
+  }
+
+  const initialState =
+    resolvedVariant === "slide-right"
+      ? { opacity: 0, x: -18, filter: "brightness(0.65)" }
+      : { opacity: 0, y: 12, rotateX: -14, filter: "brightness(0.65)" };
+
+  const revealProps = {
+    initial: initialState,
+    animate: { opacity: 1, x: 0, y: 0, rotateX: 0, filter: "brightness(1)" },
+    transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] as const },
+    className: cn("inline-block will-change-transform", gradientCls, className),
+  };
+
+  const headingNode =
+    as === "h1" ? (
+      <motion.h1 {...revealProps}>{text}</motion.h1>
+    ) : as === "h2" ? (
+      <motion.h2 {...revealProps}>{text}</motion.h2>
+    ) : as === "h3" ? (
+      <motion.h3 {...revealProps}>{text}</motion.h3>
+    ) : as === "p" ? (
+      <motion.p {...revealProps}>{text}</motion.p>
+    ) : (
+      <motion.span {...revealProps}>{text}</motion.span>
+    );
+
+  return <span className="st-perspective block">{headingNode}</span>;
+});
 
 interface AnimatedCounterProps {
   value: number;
@@ -85,7 +134,7 @@ interface AnimatedCounterProps {
 
 export function AnimatedCounter({
   value,
-  durationMs = 500,
+  durationMs = 550,
   className,
   suffix = "",
 }: AnimatedCounterProps) {
@@ -123,7 +172,7 @@ export function AnimatedCounter({
   return (
     <motion.span
       key={value}
-      initial={prefersReduced ? false : { opacity: 0.4, y: 6, scale: 0.94 }}
+      initial={prefersReduced ? false : { opacity: 0.4, y: 6, scale: 0.95 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: prefersReduced ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
       className={cn("inline-block tabular-nums", className)}
@@ -169,10 +218,10 @@ export function SlidingPhrases({
       <AnimatePresence mode="wait">
         <motion.span
           key={current}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          transition={{ duration: 0.28, ease: "easeOut" }}
+          initial={{ opacity: 0, y: 12, filter: "brightness(0.7)" }}
+          animate={{ opacity: 1, y: 0, filter: "brightness(1)" }}
+          exit={{ opacity: 0, y: -12, filter: "brightness(0.7)" }}
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           className="inline-block"
         >
           {current}
@@ -185,25 +234,101 @@ export function SlidingPhrases({
 interface ScrollRevealProps {
   children: ReactNode;
   delay?: number;
+  direction?: "up" | "left" | "right" | "scale";
   className?: string;
 }
 
-export function ScrollReveal({ children, delay = 0, className }: ScrollRevealProps) {
+export function ScrollReveal({
+  children,
+  delay = 0,
+  direction = "up",
+  className,
+}: ScrollRevealProps) {
   const prefersReduced = useReducedMotion();
 
   if (prefersReduced) {
     return <div className={className}>{children}</div>;
   }
 
+  const initial =
+    direction === "left"
+      ? { opacity: 0, x: -20 }
+      : direction === "right"
+        ? { opacity: 0, x: 20 }
+        : direction === "scale"
+          ? { opacity: 0, scale: 0.97, y: 10 }
+          : { opacity: 0, y: 16 };
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
+      initial={initial}
+      whileInView={{ opacity: 1, x: 0, y: 0, scale: 1 }}
       viewport={{ once: true, amount: 0.08 }}
-      transition={{ duration: 0.42, delay, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.44, delay, ease: [0.22, 1, 0.36, 1] }}
       className={className}
     >
       {children}
     </motion.div>
   );
 }
+
+interface KineticTickerProps {
+  items: Array<{ label: string; tone?: "emerald" | "lime" | "cyan" | "orange" }>;
+  className?: string;
+}
+
+export const KineticTicker = memo(function KineticTicker({ items, className }: KineticTickerProps) {
+  const prefersReduced = useReducedMotion();
+  const dotColor = {
+    emerald: "bg-emerald-400",
+    lime: "bg-lime-400",
+    cyan: "bg-cyan-400",
+    orange: "bg-orange-400",
+  };
+  const textColor = {
+    emerald: "text-emerald-300/90",
+    lime: "text-lime-300/90",
+    cyan: "text-cyan-300/90",
+    orange: "text-orange-300/90",
+  };
+
+  if (prefersReduced) {
+    return (
+      <div className={cn("flex flex-wrap items-center gap-5 py-2", className)}>
+        {items.map((item) => (
+          <span
+            key={item.label}
+            className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-slate-300"
+          >
+            <span className={cn("h-1.5 w-1.5 rounded-full", dotColor[item.tone ?? "emerald"])} />
+            <span className={textColor[item.tone ?? "emerald"]}>{item.label}</span>
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("st-marquee-container relative overflow-hidden", className)}>
+      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-[#05070b] to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-gradient-to-l from-[#05070b] to-transparent" />
+      <div className="st-marquee-track gap-8 py-2">
+        {[0, 1].map((dup) => (
+          <div key={dup} className="flex shrink-0 items-center gap-8">
+            {items.map((item) => (
+              <span
+                key={`${dup}-${item.label}`}
+                className="inline-flex items-center gap-2.5 font-mono text-[11px] uppercase tracking-widest"
+              >
+                <span
+                  className={cn("h-1.5 w-1.5 rounded-full", dotColor[item.tone ?? "emerald"])}
+                />
+                <span className={textColor[item.tone ?? "emerald"]}>{item.label}</span>
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});

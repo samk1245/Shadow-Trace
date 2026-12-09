@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle, CheckCircle2, Info, Loader2 } from "lucide-react";
 import { cn } from "../../lib/cn";
 
@@ -12,10 +13,10 @@ interface StatusBannerProps {
 }
 
 const VARIANT_STYLES: Record<BannerVariant, string> = {
-  loading: "border-sky-500/25 bg-sky-500/5 text-sky-200",
-  error: "border-rose-500/30 bg-rose-500/8 text-rose-200",
-  success: "border-emerald-500/30 bg-emerald-500/8 text-emerald-200",
-  empty: "border-slate-800 bg-[#0d1118] text-slate-300",
+  loading: "border-slate-800 border-l-cyan-400 bg-[#080d16] text-cyan-100",
+  error: "border-rose-500/25 border-l-rose-400 bg-[#12090d] text-rose-100",
+  success: "border-emerald-500/25 border-l-emerald-400 bg-[#08120e] text-emerald-100",
+  empty: "border-slate-800 border-l-slate-500 bg-[#090d14] text-slate-200",
 };
 
 export function StatusBanner({
@@ -25,6 +26,7 @@ export function StatusBanner({
   actionLabel,
   onAction,
 }: StatusBannerProps) {
+  const prefersReduced = useReducedMotion();
   const Icon =
     variant === "loading"
       ? Loader2
@@ -35,25 +37,30 @@ export function StatusBanner({
           : Info;
 
   return (
-    <div
+    <motion.div
       role={variant === "error" ? "alert" : "status"}
+      initial={prefersReduced ? false : { opacity: 0, y: -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: prefersReduced ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
       className={cn(
-        "flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-3 rounded-xl border border-l-2 p-4 sm:flex-row sm:items-center sm:justify-between",
         VARIANT_STYLES[variant],
       )}
     >
       <div className="flex items-start gap-3">
         <Icon
           className={cn(
-            "mt-0.5 h-5 w-5 shrink-0",
-            variant === "loading" && "animate-spin text-sky-400",
+            "mt-0.5 h-4.5 w-4.5 shrink-0",
+            variant === "loading" && "animate-spin text-cyan-400",
             variant === "error" && "text-rose-400",
             variant === "success" && "text-emerald-400",
             variant === "empty" && "text-slate-400",
           )}
         />
         <div>
-          <p className="text-sm font-semibold text-slate-100">{title}</p>
+          <p className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+            {title}
+          </p>
           <p className="mt-0.5 text-xs leading-relaxed text-slate-300/90">{description}</p>
         </div>
       </div>
@@ -62,11 +69,11 @@ export function StatusBanner({
         <button
           type="button"
           onClick={onAction}
-          className="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-700/90 bg-slate-900/90 px-3.5 py-2 text-xs font-medium text-slate-100 transition hover:border-emerald-500/50 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+          className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-700/80 bg-[#0d131d] px-3.5 py-2 text-xs font-medium text-slate-100 transition hover:border-emerald-400/50 hover:text-emerald-300 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
         >
           {actionLabel}
         </button>
       ) : null}
-    </div>
+    </motion.div>
   );
 }

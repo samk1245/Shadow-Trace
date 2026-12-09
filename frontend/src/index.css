@@ -1,72 +1,73 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Space Grotesk", "Sora", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-accent: "Sora", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Manrope", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Sora", "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-grotesk: "Space Grotesk", "Sora", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --color-obsidian: #05070b;
-  --color-charcoal: #090c12;
-  --color-graphite: #0f141e;
-  --color-surface: #121824;
-  --color-surface-elevated: #171f2e;
-  --color-border-subtle: rgba(148, 163, 184, 0.14);
+  --color-carbon: #080b11;
+  --color-graphite: #0d121b;
+  --color-surface: #111824;
+  --color-surface-elevated: #161f2e;
+  --color-border-subtle: rgba(148, 163, 184, 0.13);
   --color-emerald-accent: #10b981;
+  --color-lime-accent: #a3e635;
   --color-cyan-highlight: #22d3ee;
-  --color-blue-highlight: #38bdf8;
+  --color-orange-signal: #fb923c;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
+    color-scheme: dark;
   }
 
   html,
   body,
   #root {
     min-height: 100%;
+    overflow-x: clip;
   }
 
   body {
     background-color: #05070b;
     background-image:
-      radial-gradient(ellipse 80% 45% at 15% -5%, rgba(16, 185, 129, 0.08), transparent 60%),
-      radial-gradient(ellipse 70% 40% at 88% 2%, rgba(34, 211, 238, 0.06), transparent 55%),
-      radial-gradient(ellipse 60% 45% at 50% 100%, rgba(15, 23, 42, 0.65), transparent 65%);
+      radial-gradient(ellipse 75% 42% at 10% -6%, rgba(16, 185, 129, 0.065), transparent 60%),
+      radial-gradient(ellipse 65% 38% at 92% 4%, rgba(34, 211, 238, 0.05), transparent 55%),
+      radial-gradient(ellipse 50% 35% at 75% 98%, rgba(251, 146, 60, 0.03), transparent 60%);
     background-attachment: fixed;
     font-family: var(--font-sans);
-    overflow-x: hidden;
   }
 }
 
-/* Premium Glassmorphism & Layered Depth */
-.st-glass {
-  background: linear-gradient(
-    145deg,
-    rgba(20, 26, 38, 0.78) 0%,
-    rgba(11, 15, 23, 0.88) 100%
-  );
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+/* Architectural Matte Surfaces (replacing generic template glassmorphism) */
+.st-panel {
+  background: linear-gradient(175deg, rgba(13, 18, 27, 0.94) 0%, rgba(8, 11, 17, 0.98) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.12);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.05),
-    0 20px 50px -24px rgba(0, 0, 0, 0.9);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.035),
+    0 14px 36px -22px rgba(0, 0, 0, 0.9);
 }
 
-.st-glass-subtle {
-  background: linear-gradient(
-    160deg,
-    rgba(16, 21, 31, 0.85) 0%,
-    rgba(9, 12, 18, 0.92) 100%
-  );
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(148, 163, 184, 0.11);
+.st-panel-elevated {
+  background: linear-gradient(165deg, rgba(18, 25, 38, 0.96) 0%, rgba(9, 13, 20, 0.99) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.17);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.03),
-    0 10px 30px -18px rgba(0, 0, 0, 0.85);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
+    0 24px 54px -26px rgba(0, 0, 0, 0.95);
+}
+
+/* Frosted glass strictly reserved for floating navigation, popovers, drawers, and modals */
+.st-glass-overlay {
+  background: linear-gradient(155deg, rgba(14, 19, 29, 0.88) 0%, rgba(7, 10, 16, 0.94) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
+    0 28px 64px -24px rgba(0, 0, 0, 0.96);
 }
 
 .st-perspective {
@@ -75,12 +76,13 @@
 
 .st-cyber-grid {
   background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: radial-gradient(ellipse 85% 70% at 50% 25%, #000 35%, transparent 100%);
+    linear-gradient(to right, rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 88% 72% at 50% 22%, #000 28%, transparent 100%);
 }
 
+/* Strategic Kinetic Typography Gradients (Emerald, Lime, Cyan, Orange — zero purple/blue AI tropes) */
 @keyframes st-gradient-shift {
   0% {
     background-position: 0% 50%;
@@ -95,20 +97,68 @@
 
 .st-gradient-text {
   background: linear-gradient(
-    110deg,
+    108deg,
     #f8fafc 0%,
-    #34d399 28%,
+    #34d399 26%,
     #22d3ee 52%,
-    #e2e8f0 78%,
-    #34d399 100%
+    #a3e635 76%,
+    #f8fafc 100%
   );
+  background-size: 240% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: st-gradient-shift 10s ease infinite;
+}
+
+.st-gradient-emerald-lime {
+  background: linear-gradient(110deg, #34d399 0%, #a3e635 48%, #22d3ee 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: st-gradient-shift 8s ease infinite;
+}
+
+.st-gradient-ember {
+  background: linear-gradient(110deg, #fb923c 0%, #fbbf24 52%, #f43f5e 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: st-gradient-shift 7s ease infinite;
+}
+
+.st-gradient-cyan-sheen {
+  background: linear-gradient(110deg, #e2e8f0 0%, #22d3ee 42%, #34d399 78%, #f8fafc 100%);
   background-size: 220% auto;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: st-gradient-shift 9s ease infinite;
+  animation: st-gradient-shift 11s ease infinite;
 }
 
+/* Smooth Editorial Marquee / Moving Text Ticker */
+@keyframes st-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.st-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: st-marquee 38s linear infinite;
+}
+
+.st-marquee-container:hover .st-marquee-track {
+  animation-play-state: paused;
+}
+
+/* Shimmer Skeleton */
 @keyframes st-shimmer {
   0% {
     transform: translateX(-100%);
@@ -121,7 +171,7 @@
 .st-skeleton {
   position: relative;
   overflow: hidden;
-  background: rgba(23, 30, 44, 0.72);
+  background: rgba(20, 27, 40, 0.78);
 }
 
 .st-skeleton::after {
@@ -131,29 +181,36 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(56, 189, 248, 0.08) 50%,
+    rgba(52, 211, 153, 0.08) 50%,
     transparent 100%
   );
   animation: st-shimmer 1.6s infinite;
 }
 
-@keyframes st-float-slow {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0);
+@keyframes st-scan-sweep {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
   }
-  50% {
-    transform: translate3d(0, -8px, 0);
+  20% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(450%);
+    opacity: 0;
   }
 }
 
-.st-float-slow {
-  animation: st-float-slow 6s ease-in-out infinite;
+.st-scan-line {
+  animation: st-scan-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Sticky table scroll containers */
 .st-table-scroll {
-  max-height: 400px;
+  max-height: 420px;
   overflow: auto;
   scrollbar-gutter: stable;
 }
@@ -162,27 +219,27 @@
   position: sticky;
   top: 0;
   z-index: 10;
-  background: rgba(10, 13, 20, 0.94);
+  background: rgba(9, 13, 20, 0.96);
   backdrop-filter: blur(8px);
 }
 
 /* Custom scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #06080d;
+  background: #05070b;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: #1c2536;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #2f3e57;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -191,8 +248,12 @@
   }
 
   .st-gradient-text,
+  .st-gradient-emerald-lime,
+  .st-gradient-ember,
+  .st-gradient-cyan-sheen,
+  .st-marquee-track,
   .st-skeleton::after,
-  .st-float-slow {
+  .st-scan-line {
     animation: none !important;
   }
 }

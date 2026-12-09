@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "framer-motion";
 import { BookmarkCheck, Download, Search, StickyNote, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -35,6 +36,7 @@ export function EvidenceVaultDrawer({
   onNavigateSection,
   onPivotLookup,
 }: EvidenceVaultDrawerProps) {
+  const prefersReduced = useReducedMotion();
   const { items, updateNote, removeEvidence } = useEvidenceVault(workspaceId);
   const [filterType, setFilterType] = useState<VaultEntityType | "">("");
   const [query, setQuery] = useState("");
@@ -103,7 +105,7 @@ export function EvidenceVaultDrawer({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search evidence, hashes, domains, notes..."
-              className="w-full rounded-xl border border-slate-800 bg-[#06080e] py-2 pr-3 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none"
+              className="w-full rounded-lg border border-slate-800 bg-[#06090f] py-2 pr-3 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none"
             />
           </div>
 
@@ -111,7 +113,7 @@ export function EvidenceVaultDrawer({
             aria-label="Filter evidence type"
             value={filterType}
             onChange={(e) => setFilterType(e.target.value as VaultEntityType | "")}
-            className="rounded-xl border border-slate-800 bg-[#06080e] px-2.5 py-2 text-xs text-slate-200"
+            className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-2 text-xs text-slate-200"
           >
             <option value="">All Types</option>
             <option value="url">URL</option>
@@ -126,7 +128,7 @@ export function EvidenceVaultDrawer({
             <button
               type="button"
               onClick={handleExportCaseNotes}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Export JSON</span>
@@ -135,9 +137,11 @@ export function EvidenceVaultDrawer({
         </div>
 
         {filtered.length === 0 ? (
-          <div className="rounded-2xl border border-slate-800/80 bg-[#070a10] p-6 text-center text-xs text-slate-400">
+          <div className="rounded-xl border border-slate-800/80 bg-[#070a10] p-7 text-center text-xs text-slate-400">
             <BookmarkCheck className="mx-auto h-7 w-7 text-emerald-400/70" />
-            <p className="mt-2 font-medium text-slate-200">No bookmarked evidence yet</p>
+            <p className="mt-2 font-[var(--font-display)] font-medium text-slate-200">
+              No bookmarked evidence yet
+            </p>
             <p className="mt-1 leading-relaxed text-slate-400">
               Bookmark any real URL scan, file digest, email verdict, login batch, IOC, or
               incident inside a workspace to organize case evidence and analyst notes here.
@@ -145,15 +149,18 @@ export function EvidenceVaultDrawer({
           </div>
         ) : (
           <div className="space-y-3">
-            {filtered.map((item) => (
-              <div
+            {filtered.map((item, idx) => (
+              <motion.div
                 key={item.id}
-                className="rounded-2xl border border-slate-800/80 bg-[#070a10]/90 p-4 text-xs transition hover:border-cyan-400/30"
+                initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, delay: Math.min(idx * 0.04, 0.25) }}
+                className="rounded-xl border border-slate-800/80 border-l-2 border-l-cyan-400/70 bg-[#080c13] p-4 text-xs transition hover:border-slate-700"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone="blue">{item.entityType.toUpperCase()}</Badge>
+                      <Badge tone="cyan">{item.entityType.toUpperCase()}</Badge>
                       <Badge
                         tone={
                           item.severityOrVerdict.includes("malicious") ||
@@ -179,7 +186,7 @@ export function EvidenceVaultDrawer({
                     <button
                       type="button"
                       onClick={() => handleInspect(item)}
-                      className="rounded-lg border border-slate-800 bg-[#0d121c] px-2 py-1 text-[11px] font-medium text-sky-300 hover:border-sky-400/40"
+                      className="rounded-md border border-slate-800 bg-[#0c121c] px-2.5 py-1 text-[11px] font-medium text-cyan-300 transition hover:border-cyan-400/40"
                     >
                       Open
                     </button>
@@ -187,14 +194,14 @@ export function EvidenceVaultDrawer({
                       type="button"
                       onClick={() => removeEvidence(item.id)}
                       aria-label={`Remove ${item.title}`}
-                      className="rounded-lg border border-slate-800 bg-[#0d121c] p-1.5 text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
+                      className="rounded-md border border-slate-800 bg-[#0c121c] p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:text-rose-300"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
 
-                <div className="mt-3">
+                <div className="mt-3 border-t border-slate-800/70 pt-3">
                   <label className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                     <StickyNote className="h-3 w-3 text-emerald-400" />
                     <span>Investigation Note</span>
@@ -204,10 +211,10 @@ export function EvidenceVaultDrawer({
                     value={item.note}
                     onChange={(e) => updateNote(item.id, e.target.value)}
                     placeholder="Record analyst observations, containment tracking, or triage notes..."
-                    className="w-full rounded-xl border border-slate-800/90 bg-[#05070b] px-3 py-2 text-[11px] text-slate-200 placeholder:text-slate-600 focus:border-emerald-500/40 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-800/90 bg-[#05070b] px-3 py-2 text-[11px] text-slate-200 placeholder:text-slate-600 focus:border-emerald-500/40 focus:outline-none"
                   />
                 </div>
-              </div>
+              </motion.div>
             ))}
           </div>
         )}

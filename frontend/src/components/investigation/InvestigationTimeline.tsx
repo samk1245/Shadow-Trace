@@ -20,10 +20,10 @@ import {
   threatsApi,
   urlAnalyzerApi,
 } from "../../lib/api";
+import { cn } from "../../lib/cn";
 import { useEvidenceVault, type VaultEntityType } from "../../lib/investigationStore";
 import type { NavSectionId } from "../../types/navigation";
-import { Badge } from "../ui/Badge";
-import { Card } from "../ui/Card";
+import { Badge, type BadgeTone } from "../ui/Badge";
 import { SkeletonTable } from "../ui/MotionPrimitives";
 
 interface TimelineEntry {
@@ -44,14 +44,44 @@ interface InvestigationTimelineProps {
 
 const TYPE_META: Record<
   VaultEntityType,
-  { label: string; icon: typeof Globe; tone: "emerald" | "blue" | "amber" | "red" }
+  { label: string; icon: typeof Globe; tone: BadgeTone; dotClass: string }
 > = {
-  incident: { label: "Incident", icon: ShieldAlert, tone: "red" },
-  url: { label: "URL Scan", icon: Globe, tone: "blue" },
-  file: { label: "File Scan", icon: FileSearch, tone: "amber" },
-  email: { label: "Email Scan", icon: MailWarning, tone: "amber" },
-  login: { label: "Login Batch", icon: Activity, tone: "blue" },
-  ioc: { label: "IOC", icon: Radar, tone: "emerald" },
+  incident: {
+    label: "Incident",
+    icon: ShieldAlert,
+    tone: "red",
+    dotClass: "bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.7)]",
+  },
+  url: {
+    label: "URL Scan",
+    icon: Globe,
+    tone: "cyan",
+    dotClass: "bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.65)]",
+  },
+  file: {
+    label: "File Scan",
+    icon: FileSearch,
+    tone: "orange",
+    dotClass: "bg-orange-400 shadow-[0_0_8px_rgba(251,146,60,0.65)]",
+  },
+  email: {
+    label: "Email Scan",
+    icon: MailWarning,
+    tone: "amber",
+    dotClass: "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]",
+  },
+  login: {
+    label: "Login Batch",
+    icon: Activity,
+    tone: "lime",
+    dotClass: "bg-lime-400 shadow-[0_0_8px_rgba(163,230,53,0.6)]",
+  },
+  ioc: {
+    label: "IOC",
+    icon: Radar,
+    tone: "emerald",
+    dotClass: "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.65)]",
+  },
 };
 
 export function InvestigationTimeline({
@@ -188,16 +218,16 @@ export function InvestigationTimeline({
   }, [entries, filterType, query]);
 
   return (
-    <Card elevated>
+    <div className="st-panel rounded-xl p-5 sm:p-6">
       <div className="flex flex-col gap-3 border-b border-slate-800/80 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <Clock className="h-4 w-4 text-cyan-300" />
+        <div className="flex items-center gap-2.5">
+          <Clock className="h-4 w-4 text-cyan-400" />
           <div>
-            <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+            <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
               Digital Investigation Timeline
             </h3>
-            <p className="text-[11px] text-slate-400">
-              Chronological feed of real persisted scans, IOC sightings, and incident events.
+            <p className="text-xs text-slate-400">
+              Chronological feed of persisted scans, IOC sightings, and incident correlations.
             </p>
           </div>
         </div>
@@ -210,7 +240,7 @@ export function InvestigationTimeline({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter timeline..."
-              className="w-44 rounded-xl border border-slate-800 bg-[#05070b] py-1.5 pr-2.5 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none"
+              className="w-44 rounded-lg border border-slate-800 bg-[#05070b] py-1.5 pr-2.5 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none"
             />
           </div>
 
@@ -218,7 +248,7 @@ export function InvestigationTimeline({
             aria-label="Filter timeline category"
             value={filterType}
             onChange={(e) => setFilterType(e.target.value as VaultEntityType | "")}
-            className="rounded-xl border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200"
+            className="rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
           >
             <option value="">All Events</option>
             <option value="incident">Incidents</option>
@@ -231,11 +261,11 @@ export function InvestigationTimeline({
         </div>
       </div>
 
-      <div className="mt-4 max-h-[380px] overflow-y-auto pr-1">
+      <div className="mt-5 max-h-[420px] overflow-y-auto pr-1">
         {loading ? (
           <SkeletonTable rows={4} />
         ) : filtered.length === 0 ? (
-          <div className="rounded-xl border border-slate-800/80 bg-[#06080d] p-5 text-center text-xs text-slate-400">
+          <div className="rounded-lg border border-slate-800/80 bg-[#06090f] p-6 text-center text-xs text-slate-400">
             No workspace investigation events match the active filter yet. Run a URL, file, email,
             or login analysis to populate the chronological timeline.
           </div>
@@ -249,16 +279,16 @@ export function InvestigationTimeline({
               return (
                 <motion.li
                   key={entry.id}
-                  initial={prefersReduced ? false : { opacity: 0, x: -8 }}
+                  initial={prefersReduced ? false : { opacity: 0, x: -12 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.3) }}
-                  className="relative rounded-xl border border-slate-800/80 bg-[#070a11]/90 p-3 text-xs transition hover:border-cyan-400/30"
+                  transition={{ duration: 0.24, delay: Math.min(idx * 0.03, 0.3), ease: [0.22, 1, 0.36, 1] }}
+                  className="group relative rounded-lg border border-slate-800/75 bg-[#070b12] px-4 py-3 text-xs transition hover:border-slate-700"
                 >
-                  <span className="absolute -left-[27px] top-3.5 flex h-3 w-3 items-center justify-center rounded-full border border-emerald-400/60 bg-[#05070b]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  <span className="absolute -left-[27px] top-4 flex h-3 w-3 items-center justify-center rounded-full border border-slate-700 bg-[#05070b]">
+                    <span className={cn("h-1.5 w-1.5 rounded-full", meta.dotClass)} />
                   </span>
 
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge tone={meta.tone}>
@@ -274,7 +304,7 @@ export function InvestigationTimeline({
                               ? "red"
                               : entry.severityOrVerdict === "suspicious" ||
                                   entry.severityOrVerdict === "medium"
-                                ? "amber"
+                                ? "orange"
                                 : "emerald"
                           }
                         >
@@ -303,7 +333,7 @@ export function InvestigationTimeline({
                           })
                         }
                         title={saved ? "Bookmarked in Evidence Vault" : "Bookmark to Evidence Vault"}
-                        className="rounded-lg border border-slate-800 bg-[#05070b] p-1.5 text-slate-300 transition hover:border-cyan-400/40 hover:text-cyan-300"
+                        className="rounded-md border border-slate-800 bg-[#05070b] p-1.5 text-slate-300 transition hover:border-cyan-400/40 hover:text-cyan-300"
                       >
                         {saved ? (
                           <BookmarkCheck className="h-3.5 w-3.5 text-cyan-300" />
@@ -315,7 +345,7 @@ export function InvestigationTimeline({
                       <button
                         type="button"
                         onClick={() => onNavigateModule(entry.targetSection)}
-                        className="rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1 text-[11px] font-medium text-sky-300 transition hover:border-emerald-500/40 hover:text-emerald-300"
+                        className="rounded-md border border-slate-800 bg-[#05070b] px-2.5 py-1 text-[11px] font-medium text-cyan-300 transition hover:border-emerald-500/40 hover:text-emerald-300"
                       >
                         Inspect
                       </button>
@@ -327,6 +357,6 @@ export function InvestigationTimeline({
           </ol>
         )}
       </div>
-    </Card>
+    </div>
   );
 }

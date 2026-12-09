@@ -3,6 +3,7 @@ import type { RoleName, WorkspaceMembershipSummary, WorkspaceSummary } from "../
 import type { NavSectionDefinition, NavSectionId } from "../../types/navigation";
 import { EvidenceVaultDrawer } from "../investigation/EvidenceVaultDrawer";
 import { AmbientBackdrop } from "../ui/AmbientBackdrop";
+import { Footer } from "./Footer";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
@@ -50,7 +51,7 @@ export function AppShell({
   const [vaultOpen, setVaultOpen] = useState(false);
 
   return (
-    <div className="relative flex min-h-screen bg-[#05070b] text-slate-100">
+    <div className="relative flex min-h-screen overflow-x-hidden bg-[#05070b] text-slate-100">
       <AmbientBackdrop intensity="workspace" />
 
       <Sidebar
@@ -65,6 +66,8 @@ export function AppShell({
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         <Topbar
           currentSection={currentSection}
+          onSelectSection={onSelectSection}
+          onPivotLookup={onPivotLookup}
           backendHealthy={backendHealthy}
           isLoading={isLoading}
           onRefresh={onRefresh}
@@ -77,9 +80,14 @@ export function AppShell({
           onSignOut={onSignOut}
         />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 px-4 py-7 sm:px-6 lg:px-8">
           {children}
         </main>
+
+        <Footer
+          workspaceName={activeWorkspace.name}
+          onJumpOverview={() => onSelectSection("overview")}
+        />
       </div>
 
       <EvidenceVaultDrawer

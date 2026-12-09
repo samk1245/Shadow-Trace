@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from "framer-motion";
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { AppShell } from "./components/layout/AppShell";
-import { SkeletonCard } from "./components/ui/MotionPrimitives";
+import { BrandLoader, SkeletonCard } from "./components/ui/MotionPrimitives";
 import { AuthScreen } from "./features/auth/AuthScreen";
 import { OverviewWorkspace } from "./features/overview/OverviewWorkspace";
 import {
@@ -205,11 +205,7 @@ export function App() {
   }, []);
 
   if (isRestoringSession) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#05070b] text-sm text-slate-300">
-        Verifying ShadowTrace session...
-      </div>
-    );
+    return <BrandLoader message="Verifying ShadowTrace session..." />;
   }
 
   if (!sessionState) {

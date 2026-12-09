@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
   Bookmark,
@@ -11,8 +12,9 @@ import {
   Upload,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { TextReveal } from "../../components/ui/AnimatedText";
 import { Badge } from "../../components/ui/Badge";
-import { Card } from "../../components/ui/Card";
+import { Card, ExpandableCard } from "../../components/ui/Card";
 import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, emailAnalyzerApi } from "../../lib/api";
@@ -29,20 +31,20 @@ interface EmailIntelligenceWorkspaceProps {
   onInspectUrl?: (url: string) => void;
 }
 
-const CLASSIFICATION_TONE: Record<ThreatClassification, "emerald" | "amber" | "red"> = {
+const CLASSIFICATION_TONE: Record<ThreatClassification, "emerald" | "orange" | "red"> = {
   benign: "emerald",
-  suspicious: "amber",
+  suspicious: "orange",
   malicious: "red",
 };
 
-const SEVERITY_TONE: Record<"low" | "medium" | "high" | "critical", "neutral" | "amber" | "red"> = {
+const SEVERITY_TONE: Record<"low" | "medium" | "high" | "critical", "neutral" | "orange" | "red"> = {
   low: "neutral",
-  medium: "amber",
+  medium: "orange",
   high: "red",
   critical: "red",
 };
 
-function authTone(status: string): "emerald" | "red" | "amber" | "neutral" {
+function authTone(status: string): "emerald" | "red" | "orange" | "neutral" {
   if (status === "pass") {
     return "emerald";
   }
@@ -50,7 +52,7 @@ function authTone(status: string): "emerald" | "red" | "amber" | "neutral" {
     return "red";
   }
   if (status === "softfail") {
-    return "amber";
+    return "orange";
   }
   return "neutral";
 }
@@ -84,6 +86,7 @@ export function EmailIntelligenceWorkspace({
   onAskAi,
   onInspectUrl,
 }: EmailIntelligenceWorkspaceProps) {
+  const prefersReduced = useReducedMotion();
   const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
   const emlInputRef = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<"paste" | "eml">("paste");
@@ -169,30 +172,37 @@ export function EmailIntelligenceWorkspace({
   }
 
   return (
-    <div className="space-y-6">
-      <Card elevated>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="emerald">Phase 4 Active</Badge>
-              <Badge tone="blue">Static RFC-5322 & EML Parser</Badge>
+    <div className="space-y-8">
+      {/* Header & Raw/EML Ingestion */}
+      <section className="space-y-5 border-b border-slate-800/80 pb-7">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span>Static RFC-5322 & EML Parser</span>
             </div>
-            <h2 className="mt-2 font-[var(--font-display)] text-2xl font-semibold tracking-tight text-slate-50">
-              Email Phishing Intelligence
-            </h2>
-            <p className="mt-1 text-xs text-slate-400">
-              Evaluates SPF/DKIM/DMARC headers, From vs Reply-To spoofing, deceptive HTML hyperlinks,
-              attachment lures, and social-engineering urgency without executing active HTML scripts.
+            <TextReveal
+              as="h2"
+              text="Email Phishing Intelligence"
+              accent="emerald-lime"
+              variant="slide-right"
+              className="font-[var(--font-display)] text-2xl font-bold tracking-tight sm:text-3xl"
+            />
+            <p className="max-w-2xl text-xs leading-relaxed text-slate-400">
+              Evaluates SPF/DKIM/DMARC headers, From vs Reply-To spoofing, deceptive HTML anchor
+              links, and social-engineering urgency without executing active HTML scripts.
             </p>
           </div>
 
-          <div className="inline-flex rounded-xl border border-slate-800 bg-[#06070a] p-1 text-xs">
+          <div className="inline-flex self-start rounded-lg border border-slate-800 bg-[#070a10] p-1 text-xs">
             <button
               type="button"
               onClick={() => setMode("paste")}
               className={cn(
-                "rounded-lg px-3 py-1.5 font-medium transition",
-                mode === "paste" ? "bg-emerald-500 text-slate-950" : "text-slate-400 hover:text-slate-200",
+                "rounded-md px-3.5 py-1.5 font-medium transition",
+                mode === "paste"
+                  ? "bg-emerald-500 text-slate-950"
+                  : "text-slate-400 hover:text-slate-200",
               )}
             >
               Paste Raw Email
@@ -201,8 +211,10 @@ export function EmailIntelligenceWorkspace({
               type="button"
               onClick={() => setMode("eml")}
               className={cn(
-                "rounded-lg px-3 py-1.5 font-medium transition",
-                mode === "eml" ? "bg-emerald-500 text-slate-950" : "text-slate-400 hover:text-slate-200",
+                "rounded-md px-3.5 py-1.5 font-medium transition",
+                mode === "eml"
+                  ? "bg-emerald-500 text-slate-950"
+                  : "text-slate-400 hover:text-slate-200",
               )}
             >
               Upload .EML File
@@ -211,7 +223,7 @@ export function EmailIntelligenceWorkspace({
         </div>
 
         {mode === "paste" ? (
-          <form onSubmit={(e) => void handleAnalyzePaste(e)} className="mt-5 space-y-3">
+          <form onSubmit={(e) => void handleAnalyzePaste(e)} className="space-y-3">
             <textarea
               id="email-raw-input"
               aria-label="Raw email headers and message content"
@@ -221,29 +233,29 @@ export function EmailIntelligenceWorkspace({
               value={rawEmail}
               onChange={(e) => setRawEmail(e.target.value)}
               placeholder="Paste raw RFC-5322 email headers & body, or suspicious message text..."
-              className="w-full rounded-xl border border-slate-800 bg-[#06070a] p-3.5 font-mono text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-50"
+              className="w-full rounded-lg border border-slate-700/80 bg-[#070b12] p-3.5 font-mono text-xs leading-relaxed text-slate-100 placeholder:text-slate-600 focus:border-emerald-400/60 focus:outline-none focus:ring-2 focus:ring-emerald-500/15 disabled:opacity-50"
             />
             <div className="flex flex-wrap items-center justify-between gap-3">
               {canAnalyze ? (
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-slate-500">Samples:</span>
+                  <span className="font-mono text-[11px] text-slate-500">Samples:</span>
                   <button
                     type="button"
                     onClick={() => setRawEmail(SAMPLE_PHISH_RAW)}
-                    className="rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 font-mono text-[11px] text-amber-300 hover:border-amber-500/40"
+                    className="rounded-md border border-orange-500/30 bg-orange-500/8 px-2.5 py-1 font-mono text-[11px] text-orange-300 transition hover:border-orange-400/60"
                   >
                     Phishing Spoof Lure
                   </button>
                   <button
                     type="button"
                     onClick={() => setRawEmail(SAMPLE_LEGIT_RAW)}
-                    className="rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 font-mono text-[11px] text-emerald-300 hover:border-emerald-500/40"
+                    className="rounded-md border border-slate-800 bg-[#080c13] px-2.5 py-1 font-mono text-[11px] text-emerald-300 transition hover:border-emerald-500/40"
                   >
                     Legitimate GitHub Notice
                   </button>
                 </div>
               ) : (
-                <span className="text-xs text-amber-300">
+                <span className="text-xs text-orange-300">
                   Viewer role is read-only. Analyst role or higher required.
                 </span>
               )}
@@ -251,7 +263,7 @@ export function EmailIntelligenceWorkspace({
               <button
                 type="submit"
                 disabled={!canAnalyze || submitting || rawEmail.trim().length < 10}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <MailWarning className="h-4 w-4" />
                 <span>{submitting ? "Inspecting..." : "Analyze Email"}</span>
@@ -259,12 +271,12 @@ export function EmailIntelligenceWorkspace({
             </div>
           </form>
         ) : (
-          <div className="mt-5 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-800 bg-[#06070a]/90 px-6 py-8 text-center">
-            <Mail className="h-8 w-8 text-sky-400" />
-            <p className="mt-2 text-sm font-medium text-slate-100">
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700/80 bg-[#070b12] px-6 py-9 text-center">
+            <Mail className="h-8 w-8 text-cyan-400" />
+            <p className="mt-2.5 font-[var(--font-display)] text-sm font-semibold text-slate-100">
               Upload a `.eml` or `.txt` RFC-5322 message file
             </p>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 font-mono text-[11px] text-slate-400">
               Attachments and HTML scripts are never opened or executed.
             </p>
             <input
@@ -286,237 +298,261 @@ export function EmailIntelligenceWorkspace({
               type="button"
               disabled={!canAnalyze || submitting}
               onClick={() => emlInputRef.current?.click()}
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
             >
               <Upload className="h-4 w-4" />
               <span>{submitting ? "Parsing EML..." : "Select .EML File"}</span>
             </button>
           </div>
         )}
-      </Card>
+      </section>
 
       {error ? (
         <StatusBanner variant="error" title="Email Analysis Notice" description={error} />
       ) : null}
 
       {analysis ? (
-        <div className="space-y-6">
-          <Card elevated tilt>
-            <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={CLASSIFICATION_TONE[analysis.classification]}>
-                    {analysis.classification.toUpperCase()} · {analysis.risk_score}/100
-                  </Badge>
-                  <Badge tone={authTone(analysis.spf_status)}>SPF: {analysis.spf_status}</Badge>
-                  <Badge tone={authTone(analysis.dkim_status)}>DKIM: {analysis.dkim_status}</Badge>
-                  <Badge tone={authTone(analysis.dmarc_status)}>DMARC: {analysis.dmarc_status}</Badge>
-                  {onAskAi ? (
+        <motion.div
+          key={analysis.id}
+          initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          className="space-y-6"
+        >
+            {/* Header & Auth Matrix */}
+            <Card
+              elevated
+              tilt
+              accentTop={analysis.classification === "benign" ? "emerald" : "orange"}
+              glow={analysis.classification === "benign" ? "emerald" : "orange"}
+            >
+              <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+                <div className="min-w-0 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={CLASSIFICATION_TONE[analysis.classification]}>
+                      {analysis.classification.toUpperCase()} · {analysis.risk_score}/100
+                    </Badge>
+                    {onAskAi ? (
+                      <button
+                        type="button"
+                        onClick={() => onAskAi(analysis.id)}
+                        className="inline-flex items-center gap-1 rounded-md border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300 hover:bg-cyan-500/20"
+                      >
+                        <Bot className="h-3 w-3" />
+                        <span>Ask AI</span>
+                      </button>
+                    ) : null}
                     <button
                       type="button"
-                      onClick={() => onAskAi(analysis.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+                      onClick={() =>
+                        bookmarkEvidence({
+                          entityType: "email",
+                          entityId: analysis.id,
+                          title: analysis.subject ?? analysis.sender_email ?? "Email Analysis",
+                          subtitle: `From ${analysis.sender_email ?? "unknown"} · SPF=${analysis.spf_status} DMARC=${analysis.dmarc_status}`,
+                          severityOrVerdict: analysis.classification,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-[#06090f] px-2.5 py-0.5 text-[11px] font-medium text-cyan-300 hover:border-cyan-400/40"
                     >
-                      <Bot className="h-3 w-3" />
-                      <span>Ask AI</span>
+                      {isBookmarked("email", analysis.id) ? (
+                        <BookmarkCheck className="h-3 w-3" />
+                      ) : (
+                        <Bookmark className="h-3 w-3" />
+                      )}
+                      <span>{isBookmarked("email", analysis.id) ? "Bookmarked" : "Bookmark"}</span>
                     </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      bookmarkEvidence({
-                        entityType: "email",
-                        entityId: analysis.id,
-                        title: analysis.subject ?? analysis.sender_email ?? "Email Analysis",
-                        subtitle: `From ${analysis.sender_email ?? "unknown"} · SPF=${analysis.spf_status} DMARC=${analysis.dmarc_status}`,
-                        severityOrVerdict: analysis.classification,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#06070a] px-2.5 py-0.5 text-[11px] font-medium text-cyan-300 hover:border-cyan-400/40"
-                  >
-                    {isBookmarked("email", analysis.id) ? (
-                      <BookmarkCheck className="h-3 w-3" />
-                    ) : (
-                      <Bookmark className="h-3 w-3" />
-                    )}
-                    <span>{isBookmarked("email", analysis.id) ? "Bookmarked" : "Bookmark"}</span>
-                  </button>
+                  </div>
+
+                  <h3 className="truncate font-[var(--font-display)] text-lg font-bold text-slate-50">
+                    {analysis.subject ?? "(No Subject Header)"}
+                  </h3>
+
+                  <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-slate-400">
+                    <span>
+                      From:{" "}
+                      <span className="text-slate-200">
+                        {analysis.sender_display_name ? `${analysis.sender_display_name} ` : ""}
+                        &lt;{analysis.sender_email ?? "unknown"}&gt;
+                      </span>
+                    </span>
+                    {analysis.reply_to_email ? (
+                      <span>
+                        Reply-To: <span className="text-orange-300">{analysis.reply_to_email}</span>
+                      </span>
+                    ) : null}
+                    {analysis.return_path ? (
+                      <span>
+                        Return-Path: <span className="text-slate-300">{analysis.return_path}</span>
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
-                <h3 className="truncate font-[var(--font-display)] text-lg font-semibold text-slate-100">
-                  {analysis.subject ?? "(No Subject Header)"}
+
+                <div className="flex shrink-0 items-center gap-4 border-l border-slate-800/80 pl-5">
+                  <div>
+                    <div
+                      className={cn(
+                        "font-[var(--font-display)] text-4xl font-extrabold tabular-nums",
+                        analysis.risk_score >= 65
+                          ? "text-rose-400"
+                          : analysis.risk_score >= 30
+                            ? "text-orange-300"
+                            : "text-emerald-400",
+                      )}
+                    >
+                      {analysis.risk_score}
+                    </div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                      Phish Risk
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* SPF / DKIM / DMARC 3-Cell Auth Strip */}
+              <div className="mt-5 grid grid-cols-3 divide-x divide-slate-800/80 rounded-lg border border-slate-800/80 bg-[#06090f]">
+                {[
+                  { protocol: "SPF", status: analysis.spf_status },
+                  { protocol: "DKIM", status: analysis.dkim_status },
+                  { protocol: "DMARC", status: analysis.dmarc_status },
+                ].map((row) => (
+                  <div key={row.protocol} className="flex items-center justify-between px-4 py-2.5">
+                    <span className="font-mono text-[11px] font-semibold text-slate-400">
+                      {row.protocol}
+                    </span>
+                    <Badge tone={authTone(row.status)}>{row.status}</Badge>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-5 grid gap-5 border-t border-slate-800/80 pt-4 md:grid-cols-2">
+                <div className="border-l-2 border-slate-700 pl-3.5">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Assessment Explanation
+                  </p>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+                    {analysis.explanation}
+                  </p>
+                </div>
+                <div className="border-l-2 border-emerald-500/60 pl-3.5">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                    Recommended Action
+                  </p>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+                    {analysis.recommended_action}
+                  </p>
+                </div>
+              </div>
+            </Card>
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="space-y-3">
+                <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                  Triggered Phishing Indicators ({analysis.indicators.length})
                 </h3>
-                <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-slate-400">
-                  <span>
-                    From:{" "}
-                    <span className="text-slate-200">
-                      {analysis.sender_display_name ? `${analysis.sender_display_name} ` : ""}
-                      &lt;{analysis.sender_email ?? "unknown"}&gt;
-                    </span>
-                  </span>
-                  {analysis.reply_to_email ? (
-                    <span>
-                      Reply-To: <span className="text-amber-300">{analysis.reply_to_email}</span>
-                    </span>
-                  ) : null}
-                  {analysis.return_path ? (
-                    <span>
-                      Return-Path: <span className="text-slate-300">{analysis.return_path}</span>
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-3 rounded-2xl border border-slate-800 bg-[#06070a] px-4 py-3">
-                <div
-                  className={cn(
-                    "font-[var(--font-display)] text-3xl font-bold tabular-nums",
-                    analysis.risk_score >= 65
-                      ? "text-rose-400"
-                      : analysis.risk_score >= 30
-                        ? "text-amber-300"
-                        : "text-emerald-400",
-                  )}
-                >
-                  {analysis.risk_score}
-                </div>
-                <div className="text-[11px] text-slate-400">
-                  <div className="font-semibold text-slate-200">Phish Risk</div>
-                  <div>0–100 Scale</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-4 border-t border-slate-800/80 pt-4 md:grid-cols-2">
-              <div className="rounded-xl border border-slate-800/80 bg-[#06070a] p-3.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Assessment Explanation
-                </p>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
-                  {analysis.explanation}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-800/80 bg-[#06070a] p-3.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                  Recommended Action
-                </p>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
-                  {analysis.recommended_action}
-                </p>
-              </div>
-            </div>
-          </Card>
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
-              <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
-                Triggered Phishing Indicators ({analysis.indicators.length})
-              </h3>
-              <div className="mt-4">
                 {analysis.indicators.length === 0 ? (
-                  <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-emerald-200">
+                  <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/6 p-4 text-xs text-emerald-200">
                     <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
                     <span>No spoofing, authentication failure, or social engineering cues found.</span>
                   </div>
                 ) : (
-                  <ul className="space-y-2.5">
-                    {analysis.indicators.map((ind) => (
-                      <li
+                  <div className="space-y-2.5">
+                    {analysis.indicators.map((ind, idx) => (
+                      <ExpandableCard
                         key={`${ind.code}-${ind.evidence}`}
-                        className="rounded-xl border border-slate-800/80 bg-[#06070a] p-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-100">{ind.label}</span>
-                          <div className="flex items-center gap-1.5">
-                            <Badge tone={SEVERITY_TONE[ind.severity]}>{ind.severity}</Badge>
-                            <span className="font-mono text-[11px] text-slate-400">
-                              +{ind.weight}
-                            </span>
-                          </div>
-                        </div>
-                        <p className="mt-1 text-[11px] text-slate-400">{ind.detail}</p>
-                        <p className="mt-1 truncate font-mono text-[11px] text-sky-300">
-                          Evidence: {ind.evidence}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </Card>
-
-            <Card>
-              <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
-                Extracted Links ({analysis.url_findings.length}) & Attachments (
-                {analysis.attachment_mentions.length})
-              </h3>
-
-              <div className="mt-4 space-y-3">
-                {analysis.url_findings.length === 0 ? (
-                  <p className="rounded-xl border border-slate-800/80 bg-[#06070a] p-3 text-xs text-slate-400">
-                    No HTTP/HTTPS URLs extracted from this message.
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {analysis.url_findings.map((link) => (
-                      <li
-                        key={link.url}
-                        className="rounded-xl border border-slate-800/80 bg-[#06070a] p-3 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 truncate font-mono text-sky-300">
-                            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">{link.url}</span>
+                        defaultOpen={idx === 0}
+                        accent={ind.severity === "critical" || ind.severity === "high" ? "orange" : "cyan"}
+                        title={ind.label}
+                        badge={<Badge tone={SEVERITY_TONE[ind.severity]}>{ind.severity}</Badge>}
+                        meta={
+                          <span className="font-mono text-[11px] font-semibold text-orange-300">
+                            +{ind.weight} pts
                           </span>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <Badge tone={CLASSIFICATION_TONE[link.risk_hint]}>{link.risk_hint}</Badge>
-                            {onInspectUrl ? (
-                              <button
-                                type="button"
-                                onClick={() => onInspectUrl(link.url)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0d1017] px-2 py-0.5 text-[10px] font-medium text-emerald-300 hover:border-emerald-500/40"
-                              >
-                                <Globe className="h-3 w-3" />
-                                <span>Pivot to URL Lab</span>
-                              </button>
-                            ) : null}
-                          </div>
+                        }
+                      >
+                        <div className="space-y-2 text-xs">
+                          <p className="leading-relaxed text-slate-300">{ind.detail}</p>
+                          <p className="truncate font-mono text-[11px] text-cyan-300">
+                            Evidence: {ind.evidence}
+                          </p>
                         </div>
-                        {link.deceptive_anchor_text ? (
-                          <p className="mt-1 text-[11px] text-rose-300">
-                            Deceptive anchor text: &ldquo;{link.deceptive_anchor_text}&rdquo;
-                          </p>
-                        ) : null}
-                        {link.reasons.length > 0 ? (
-                          <p className="mt-1 text-[11px] text-slate-400">
-                            {link.reasons.join(" · ")}
-                          </p>
-                        ) : null}
-                      </li>
+                      </ExpandableCard>
                     ))}
-                  </ul>
-                )}
-
-                {analysis.attachment_mentions.length > 0 ? (
-                  <div className="rounded-xl border border-slate-800/80 bg-[#06070a] p-3">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-500">
-                      Referenced Attachments
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {analysis.attachment_mentions.map((att) => (
-                        <Badge key={att} tone="amber">
-                          {att}
-                        </Badge>
-                      ))}
-                    </div>
                   </div>
-                ) : null}
+                )}
               </div>
-            </Card>
-          </div>
-        </div>
-      ) : null}
 
-      <Card>
+              <div className="st-panel rounded-xl p-5">
+                <h3 className="border-b border-slate-800/80 pb-3 font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                  Extracted Links ({analysis.url_findings.length}) & Attachments (
+                  {analysis.attachment_mentions.length})
+                </h3>
+
+                <div className="mt-4 space-y-3">
+                  {analysis.url_findings.length === 0 ? (
+                    <p className="text-xs text-slate-400">
+                      No HTTP/HTTPS URLs extracted from this message.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-slate-800/70">
+                      {analysis.url_findings.map((link) => (
+                        <li key={link.url} className="py-3 text-xs first:pt-0 last:pb-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 truncate font-mono text-cyan-300">
+                              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">{link.url}</span>
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <Badge tone={CLASSIFICATION_TONE[link.risk_hint]}>{link.risk_hint}</Badge>
+                              {onInspectUrl ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectUrl(link.url)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-[#0b1018] px-2 py-0.5 text-[10px] font-medium text-emerald-300 hover:border-emerald-500/40"
+                                >
+                                  <Globe className="h-3 w-3" />
+                                  <span>Pivot to URL Lab</span>
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                          {link.deceptive_anchor_text ? (
+                            <p className="mt-1 text-[11px] text-rose-300">
+                              Deceptive anchor text: &ldquo;{link.deceptive_anchor_text}&rdquo;
+                            </p>
+                          ) : null}
+                          {link.reasons.length > 0 ? (
+                            <p className="mt-1 text-[11px] text-slate-400">
+                              {link.reasons.join(" · ")}
+                            </p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {analysis.attachment_mentions.length > 0 ? (
+                    <div className="border-t border-slate-800/75 pt-3">
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                        Referenced Attachments
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {analysis.attachment_mentions.map((att) => (
+                          <Badge key={att} tone="orange">
+                            {att}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        ) : null}
+
+      <div className="st-panel rounded-xl p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
@@ -533,7 +569,7 @@ export function EmailIntelligenceWorkspace({
               setHistoryFilter(e.target.value as ThreatClassification | "");
               setHistoryPage(1);
             }}
-            className="rounded-xl border border-slate-800 bg-[#06070a] px-3 py-1.5 text-xs text-slate-200 focus:outline-none"
+            className="rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 text-xs text-slate-200 focus:outline-none"
           >
             <option value="">All Classifications</option>
             <option value="malicious">Malicious</option>
@@ -546,7 +582,7 @@ export function EmailIntelligenceWorkspace({
           {loadingHistory ? (
             <SkeletonTable rows={4} />
           ) : history.length === 0 ? (
-            <div className="flex items-center gap-2 rounded-xl border border-slate-800/80 bg-[#06070a] p-4 text-xs text-slate-400">
+            <div className="flex items-center gap-2 rounded-lg border border-slate-800/80 bg-[#06090f] p-4 text-xs text-slate-400">
               <AlertTriangle className="h-4 w-4 text-slate-500" />
               <span>No email analyses recorded yet.</span>
             </div>
@@ -563,7 +599,7 @@ export function EmailIntelligenceWorkspace({
               </thead>
               <tbody className="divide-y divide-slate-800/70">
                 {history.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-900/40">
+                  <tr key={item.id} className="transition-colors hover:bg-slate-900/40">
                     <td className="py-2.5 pr-3 font-mono text-slate-200">
                       {item.sender_email ?? "(pasted text)"}
                     </td>
@@ -582,7 +618,7 @@ export function EmailIntelligenceWorkspace({
                       <button
                         type="button"
                         onClick={() => void handleSelectHistory(item.id)}
-                        className="rounded-lg border border-slate-800 bg-[#06070a] px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:border-sky-500/40"
+                        className="rounded-md border border-slate-800 bg-[#06090f] px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:border-cyan-400/40"
                       >
                         Inspect
                       </button>
@@ -600,7 +636,7 @@ export function EmailIntelligenceWorkspace({
               type="button"
               disabled={historyPage <= 1}
               onClick={() => setHistoryPage((p) => p - 1)}
-              className="rounded-lg border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
+              className="rounded-md border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
             >
               Previous
             </button>
@@ -611,13 +647,13 @@ export function EmailIntelligenceWorkspace({
               type="button"
               disabled={historyPage >= totalPages}
               onClick={() => setHistoryPage((p) => p + 1)}
-              className="rounded-lg border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
+              className="rounded-md border border-slate-800 px-3 py-1 text-slate-300 disabled:opacity-40"
             >
               Next
             </button>
           </div>
         ) : null}
-      </Card>
+      </div>
     </div>
   );
 }
