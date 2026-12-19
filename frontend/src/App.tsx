@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from "framer-motion";
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { AppShell } from "./components/layout/AppShell";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { BrandLoader, SkeletonCard } from "./components/ui/MotionPrimitives";
 import { AuthScreen } from "./features/auth/AuthScreen";
 import { OverviewWorkspace } from "./features/overview/OverviewWorkspace";
@@ -259,21 +260,26 @@ export function App() {
           initial={
             prefersReduced
               ? { opacity: 1 }
-              : { opacity: 0, y: 10, rotateX: 1.5, scale: 0.992 }
+              : { opacity: 0, y: 8 }
           }
           animate={
-            prefersReduced ? { opacity: 1 } : { opacity: 1, y: 0, rotateX: 0, scale: 1 }
+            prefersReduced ? { opacity: 1 } : { opacity: 1, y: 0 }
           }
-          transition={{ duration: prefersReduced ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: prefersReduced ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
         >
-            <Suspense
-              fallback={
-                <div className="space-y-4">
-                  <SkeletonCard rows={3} />
-                  <SkeletonCard rows={5} />
-                </div>
-              }
+            <ErrorBoundary
+              key={`${activeSection}-${wsId}`}
+              scope={currentSection.label}
+              onReset={() => setActiveSection("overview")}
             >
+              <Suspense
+                fallback={
+                  <div className="space-y-4">
+                    <SkeletonCard rows={3} />
+                    <SkeletonCard rows={5} />
+                  </div>
+                }
+              >
               {activeSection === "overview" ? (
                 <OverviewWorkspace
                   user={sessionState.user}
@@ -335,6 +341,8 @@ export function App() {
                 <SettingsWorkspace
                   activeRole={sessionState.active_role}
                   currentUserId={sessionState.user.id}
+                  currentUserName={sessionState.user.full_name}
+                  currentUserEmail={sessionState.user.email}
                   onWorkspaceUpdated={async () => {
                     const me = await authApi.getMe();
                     setSessionState(me);
@@ -346,7 +354,8 @@ export function App() {
                   }}
                 />
               )}
-            </Suspense>
+              </Suspense>
+            </ErrorBoundary>
         </motion.div>
       </div>
     </AppShell>
