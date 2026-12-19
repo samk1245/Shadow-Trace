@@ -388,6 +388,13 @@ export const authApi = {
 
   getMe: () => requestJson<UserMeResponse>("/auth/me", { auth: true }),
 
+  updateProfile: (payload: { full_name: string }) =>
+    requestJson<UserMeResponse>("/auth/me", {
+      method: "PATCH",
+      auth: true,
+      body: payload,
+    }),
+
   async switchWorkspace(workspaceId: string): Promise<AuthResponse> {
     const data = await requestJson<AuthResponse>("/auth/switch-workspace", {
       method: "POST",

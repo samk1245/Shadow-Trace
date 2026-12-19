@@ -198,3 +198,31 @@ def test_session_management_logout_and_password_change(client: TestClient) -> No
         client.get("/api/auth/me", headers={"Authorization": f"Bearer {token2}"}).status_code
         == 401
     )
+
+
+def test_update_profile_and_validation(client: TestClient) -> None:
+    register_resp = client.post(
+        "/api/auth/register",
+        json={
+            "email": "profile@example.com",
+            "full_name": "Initial Name",
+            "password": "StrongPassword#42",
+            "account_type": "individual",
+        },
+    )
+    assert register_resp.status_code == 201
+    token = register_resp.json()["tokens"]["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Rejects whitespace-only names.
+    bad_resp = client.patch("/api/auth/me", headers=headers, json={"full_name": "   "})
+    assert bad_resp.status_code == 400
+
+    # Updates and persists display name.
+    ok_resp = client.patch("/api/auth/me", headers=headers, json={"full_name": "Updated Operator"})
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()["user"]["full_name"] == "Updated Operator"
+
+    me_resp = client.get("/api/auth/me", headers=headers)
+    assert me_resp.status_code == 200
+    assert me_resp.json()["user"]["full_name"] == "Updated Operator"

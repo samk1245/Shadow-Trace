@@ -31,6 +31,7 @@ from app.schemas.auth import (
     RegisterRequest,
     SessionsListResponse,
     SwitchWorkspaceRequest,
+    UpdateProfileRequest,
     UserMeResponse,
     UserSummary,
     WorkspaceMembershipSummary,
@@ -186,6 +187,53 @@ async def get_me(
     db: AsyncSession = Depends(get_db),
 ) -> UserMeResponse:
     """Return user identity, active workspace context, and all workspace memberships."""
+    memberships = await fetch_user_memberships(db, auth.user.id)
+    return UserMeResponse(
+        user=UserSummary.model_validate(auth.user),
+        active_workspace=WorkspaceSummary.model_validate(auth.workspace),
+        active_role=auth.role,
+        workspaces=[
+            WorkspaceMembershipSummary(
+                workspace=WorkspaceSummary.model_validate(ws),
+                role=member.role,  # type: ignore[arg-type]
+                joined_at=ensure_utc(member.joined_at),
+            )
+            for member, ws in memberships
+        ],
+    )
+
+
+@router.patch(
+    "/me",
+    response_model=UserMeResponse,
+    summary="Update authenticated user profile",
+)
+async def update_me(
+    payload: UpdateProfileRequest,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> UserMeResponse:
+    """Update the authenticated user's display name with audit logging."""
+    cleaned_name = payload.full_name.strip()
+    if len(cleaned_name) < 2:
+        raise BadRequestError("Full name must contain at least 2 non-whitespace characters.")
+
+    auth.user.full_name = cleaned_name
+    await record_audit_event(
+        db,
+        action="auth.profile_update",
+        status="success",
+        actor_user_id=auth.user.id,
+        workspace_id=auth.workspace.id,
+        resource_type="user",
+        resource_id=str(auth.user.id),
+        details={"full_name": cleaned_name},
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(auth.user)
+
     memberships = await fetch_user_memberships(db, auth.user.id)
     return UserMeResponse(
         user=UserSummary.model_validate(auth.user),

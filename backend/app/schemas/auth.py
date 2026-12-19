@@ -106,5 +106,9 @@ class SessionsListResponse(BaseModel):
     sessions: list[SessionItem]
 
 
+class UpdateProfileRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+
+
 class MessageResponse(BaseModel):
     message: str

@@ -17,6 +17,7 @@ import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, authApi, settingsApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { useTheme } from "../../lib/theme";
 import type {
   AccountType,
   AuditLogItem,
@@ -32,6 +33,8 @@ type SettingsTab = "workspace" | "members" | "sessions" | "audit";
 interface SettingsWorkspaceProps {
   activeRole: RoleName;
   currentUserId: string;
+  currentUserName?: string;
+  currentUserEmail?: string;
   onWorkspaceUpdated: () => Promise<void>;
   onSignedOutAll: () => void;
 }
@@ -46,11 +49,21 @@ const ROLE_TONE: Record<RoleName, "emerald" | "cyan" | "orange" | "neutral"> = {
 export function SettingsWorkspace({
   activeRole,
   currentUserId,
+  currentUserName = "",
+  currentUserEmail = "",
   onWorkspaceUpdated,
   onSignedOutAll,
 }: SettingsWorkspaceProps) {
   const prefersReduced = useReducedMotion();
+  const { theme, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<SettingsTab>("workspace");
+
+  const [profileName, setProfileName] = useState(currentUserName);
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  useEffect(() => {
+    setProfileName(currentUserName);
+  }, [currentUserName]);
 
   const [settingsData, setSettingsData] = useState<WorkspaceSettingsResponse | null>(null);
   const [members, setMembers] = useState<WorkspaceMemberItem[]>([]);
@@ -166,6 +179,27 @@ export function SettingsWorkspace({
       void loadAuditLogs();
     }
   }, [activeTab, isAdminOrOwner, loadAuditLogs]);
+
+  async function handleSaveProfile(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+    const trimmed = profileName.trim();
+    if (trimmed.length < 2) {
+      setError("Display name must be at least 2 characters.");
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      await authApi.updateProfile({ full_name: trimmed });
+      await onWorkspaceUpdated();
+      setFeedback("Profile updated.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to update profile.");
+    } finally {
+      setSavingProfile(false);
+    }
+  }
 
   async function handleSaveWorkspace(e: FormEvent) {
     e.preventDefault();
@@ -378,6 +412,100 @@ export function SettingsWorkspace({
             transition={{ duration: 0.18 }}
             className="grid gap-6 lg:grid-cols-2"
           >
+            <div className="st-panel rounded-xl p-5 lg:col-span-2">
+              <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+                <form
+                  onSubmit={(e) => void handleSaveProfile(e)}
+                  className="flex-1 space-y-3"
+                >
+                  <div>
+                    <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+                      Operator Profile
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-400">
+                      {currentUserEmail ? (
+                        <>
+                          Signed in as{" "}
+                          <code className="font-mono text-cyan-300">{currentUserEmail}</code>
+                        </>
+                      ) : (
+                        "Update your operator display name."
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+                    <div className="flex-1">
+                      <label
+                        htmlFor="profile-name-input"
+                        className="block text-xs font-medium text-slate-300"
+                      >
+                        Display Name
+                      </label>
+                      <input
+                        id="profile-name-input"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={120}
+                        value={profileName}
+                        onChange={(e) => setProfileName(e.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-800 bg-[#06090f] px-3.5 py-2 text-sm text-slate-100 focus:border-emerald-500/50 focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={savingProfile || profileName.trim() === currentUserName.trim()}
+                      className="inline-flex shrink-0 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {savingProfile ? "Saving..." : "Save Profile"}
+                    </button>
+                  </div>
+                </form>
+
+                <div className="border-t border-slate-800 pt-4 lg:w-64 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+                  <h4 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                    Appearance
+                  </h4>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Choose your interface theme.
+                  </p>
+                  <div
+                    role="group"
+                    aria-label="Theme preference"
+                    className="mt-3 grid grid-cols-2 gap-1.5 rounded-lg border border-slate-800 bg-[#06090f] p-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setTheme("dark")}
+                      aria-pressed={theme === "dark"}
+                      className={cn(
+                        "rounded-md px-3 py-1.5 text-xs font-medium transition",
+                        theme === "dark"
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : "text-slate-400 hover:text-slate-100",
+                      )}
+                    >
+                      Dark
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTheme("light")}
+                      aria-pressed={theme === "light"}
+                      className={cn(
+                        "rounded-md px-3 py-1.5 text-xs font-medium transition",
+                        theme === "light"
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : "text-slate-400 hover:text-slate-100",
+                      )}
+                    >
+                      Light
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div className="st-panel rounded-xl p-5">
               <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
                 Tenant Workspace Configuration
