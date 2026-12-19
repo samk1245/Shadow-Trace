@@ -3,8 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Topbar } from "../src/components/layout/Topbar";
 import { ExpandableCard } from "../src/components/ui/Card";
+import { ErrorBoundary } from "../src/components/ui/ErrorBoundary";
+import { ThemeToggle } from "../src/components/ui/ThemeToggle";
 import { AiAssistantWorkspace } from "../src/features/ai-assistant/AiAssistantWorkspace";
 import { authApi } from "../src/lib/api";
+import { ThemeProvider } from "../src/lib/theme";
 import { NAV_SECTIONS } from "../src/types/navigation";
 
 describe("ShadowTrace Interactive UI Primitives", () => {
@@ -121,5 +124,40 @@ describe("ShadowTrace Interactive UI Primitives", () => {
     const boldNode = await screen.findByText("Posture Summary");
     expect(boldNode.tagName).toBe("STRONG");
     expect(screen.getByText("verify-account.tk").tagName).toBe("CODE");
+  });
+
+  it("toggles between dark and light themes on documentElement", async () => {
+    const user = userEvent.setup();
+    render(
+      <ThemeProvider>
+        <ThemeToggle />
+      </ThemeProvider>,
+    );
+
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    await user.click(screen.getByRole("button", { name: /Switch to light theme/i }));
+    expect(document.documentElement.classList.contains("light")).toBe(true);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+
+    await user.click(screen.getByRole("button", { name: /Switch to dark theme/i }));
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  it("catches rendering errors inside ErrorBoundary and renders recovery UI", () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    function BrokenWidget(): JSX.Element {
+      throw new Error("Simulated panel crash");
+    }
+
+    render(
+      <ErrorBoundary scope="Threat Graph">
+        <BrokenWidget />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/Threat Graph encountered an error/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Simulated panel crash/i);
+    expect(screen.getByRole("button", { name: /Try again/i })).toBeInTheDocument();
+    consoleSpy.mockRestore();
   });
 });
