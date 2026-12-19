@@ -51,7 +51,7 @@ export function AppShell({
   const [vaultOpen, setVaultOpen] = useState(false);
 
   return (
-    <div className="relative flex min-h-screen overflow-x-hidden bg-[#05070b] text-slate-100">
+    <div className="relative flex min-h-screen overflow-x-hidden bg-[var(--st-bg)] text-[var(--st-text-primary)]">
       <AmbientBackdrop intensity="workspace" />
 
       <Sidebar
@@ -61,6 +61,10 @@ export function AppShell({
         onToggleCollapse={onToggleCollapse}
         mobileOpen={mobileOpen}
         onCloseMobile={onCloseMobile}
+        activeWorkspace={activeWorkspace}
+        activeRole={activeRole}
+        workspaces={workspaces}
+        onSwitchWorkspace={onSwitchWorkspace}
       />
 
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">

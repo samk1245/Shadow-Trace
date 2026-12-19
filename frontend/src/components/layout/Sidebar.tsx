@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { memo, type ComponentType } from "react";
 import { cn } from "../../lib/cn";
+import type { RoleName, WorkspaceMembershipSummary, WorkspaceSummary } from "../../types/auth";
 import { NAV_SECTIONS, type NavSectionId } from "../../types/navigation";
 
 const SECTION_ICONS: Record<NavSectionId, ComponentType<{ className?: string }>> = {
@@ -50,6 +51,10 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  activeWorkspace?: WorkspaceSummary;
+  activeRole?: RoleName;
+  workspaces?: WorkspaceMembershipSummary[];
+  onSwitchWorkspace?: (workspaceId: string) => void;
 }
 
 export const Sidebar = memo(function Sidebar({
@@ -59,6 +64,10 @@ export const Sidebar = memo(function Sidebar({
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
+  activeWorkspace,
+  activeRole,
+  workspaces,
+  onSwitchWorkspace,
 }: SidebarProps) {
   const prefersReduced = useReducedMotion();
 
@@ -141,7 +150,7 @@ export const Sidebar = memo(function Sidebar({
     <>
       <aside
         className={cn(
-          "relative z-20 hidden lg:flex lg:flex-col lg:border-r lg:border-slate-800/80 lg:bg-[#06090f]/95 lg:transition-[width] lg:duration-200",
+          "relative z-20 hidden lg:flex lg:flex-col lg:border-r lg:border-[var(--st-border)] lg:bg-[var(--st-bg-subtle)] lg:transition-[width] lg:duration-200",
           collapsed ? "lg:w-[74px]" : "lg:w-[252px]",
         )}
       >
@@ -236,6 +245,35 @@ export const Sidebar = memo(function Sidebar({
                 </button>
               </div>
               {renderNavItems(false, "mobile")}
+              {workspaces && workspaces.length > 0 && activeWorkspace && onSwitchWorkspace ? (
+                <div className="border-t border-[var(--st-border)] px-4 py-3.5">
+                  <label
+                    htmlFor="mobile-workspace-select"
+                    className="block font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500"
+                  >
+                    Active Workspace {activeRole ? `(${activeRole})` : ""}
+                  </label>
+                  <select
+                    id="mobile-workspace-select"
+                    value={activeWorkspace.id}
+                    onChange={(e) => {
+                      onSwitchWorkspace(e.target.value);
+                      onCloseMobile();
+                    }}
+                    className="mt-1.5 w-full rounded-lg border border-slate-800 bg-[#080c13] px-2.5 py-2 text-xs font-medium text-slate-200 focus:border-emerald-500/50 focus:outline-none"
+                  >
+                    {workspaces.map((item) => (
+                      <option
+                        key={item.workspace.id}
+                        value={item.workspace.id}
+                        className="bg-[#0a0c10] text-slate-100"
+                      >
+                        {item.workspace.name} ({item.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
             </motion.aside>
           </div>
         ) : null}

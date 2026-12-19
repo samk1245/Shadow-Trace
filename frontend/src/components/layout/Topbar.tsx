@@ -20,6 +20,7 @@ import type { NotificationItem } from "../../types/intelligence";
 import { NAV_SECTIONS, type NavSectionDefinition, type NavSectionId } from "../../types/navigation";
 import { Badge } from "../ui/Badge";
 import { ModalDialog, Tooltip } from "../ui/MotionPrimitives";
+import { ThemeToggle } from "../ui/ThemeToggle";
 
 interface TopbarProps {
   currentSection: NavSectionDefinition;
@@ -266,7 +267,7 @@ export function Topbar({
                   animate={prefersReduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
                   exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.97 }}
                   transition={{ type: "spring", stiffness: 360, damping: 28 }}
-                  className="st-glass-overlay absolute right-0 mt-2 w-80 rounded-xl p-3"
+                  className="st-glass-overlay absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl p-3"
                 >
                   <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                     <span className="font-[var(--font-display)] text-xs font-semibold text-slate-100">
@@ -351,6 +352,8 @@ export function Topbar({
                   : "Checking API"}
             </span>
           </div>
+
+          <ThemeToggle compact />
 
           <button
             type="button"
