@@ -18,10 +18,63 @@
   --color-orange-signal: #fb923c;
 }
 
+/* ==========================================================================
+   Semantic Theme Tokens — Dark (Primary) & Light
+   ========================================================================== */
+:root,
+html.dark {
+  color-scheme: dark;
+  --st-bg: #07090d;
+  --st-bg-subtle: #0a0e14;
+  --st-surface: #0e131c;
+  --st-surface-elevated: #131a26;
+  --st-surface-inset: #090d14;
+  --st-overlay: rgba(10, 14, 21, 0.92);
+  --st-border: rgba(148, 163, 184, 0.12);
+  --st-border-strong: rgba(148, 163, 184, 0.22);
+  --st-text-primary: #f1f5f9;
+  --st-text-secondary: #94a3b8;
+  --st-text-muted: #64748b;
+  --st-accent: #10b981;
+  --st-accent-soft: rgba(16, 185, 129, 0.12);
+  --st-grid-line: rgba(148, 163, 184, 0.03);
+  --st-shadow-panel: inset 0 1px 0 0 rgba(255, 255, 255, 0.03), 0 10px 28px -20px rgba(0, 0, 0, 0.85);
+  --st-shadow-elevated: inset 0 1px 0 0 rgba(255, 255, 255, 0.05), 0 18px 40px -22px rgba(0, 0, 0, 0.92);
+  --st-scrollbar-track: #07090d;
+  --st-scrollbar-thumb: #1e293b;
+  --st-scrollbar-thumb-hover: #334155;
+  --st-skeleton-bg: rgba(20, 27, 40, 0.72);
+  --st-skeleton-sheen: rgba(148, 163, 184, 0.1);
+}
+
+html.light {
+  color-scheme: light;
+  --st-bg: #f4f6f9;
+  --st-bg-subtle: #edf1f6;
+  --st-surface: #ffffff;
+  --st-surface-elevated: #ffffff;
+  --st-surface-inset: #f8fafc;
+  --st-overlay: rgba(255, 255, 255, 0.94);
+  --st-border: #e2e8f0;
+  --st-border-strong: #cbd5e1;
+  --st-text-primary: #0f172a;
+  --st-text-secondary: #475569;
+  --st-text-muted: #64748b;
+  --st-accent: #059669;
+  --st-accent-soft: rgba(5, 150, 105, 0.1);
+  --st-grid-line: rgba(15, 23, 42, 0.035);
+  --st-shadow-panel: 0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 8px 24px -18px rgba(15, 23, 42, 0.14);
+  --st-shadow-elevated: 0 4px 12px -4px rgba(15, 23, 42, 0.08), 0 18px 36px -22px rgba(15, 23, 42, 0.16);
+  --st-scrollbar-track: #edf1f6;
+  --st-scrollbar-thumb: #cbd5e1;
+  --st-scrollbar-thumb-hover: #94a3b8;
+  --st-skeleton-bg: #e2e8f0;
+  --st-skeleton-sheen: rgba(255, 255, 255, 0.65);
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
-    color-scheme: dark;
   }
 
   html,
@@ -32,42 +85,48 @@
   }
 
   body {
-    background-color: #05070b;
-    background-image:
-      radial-gradient(ellipse 75% 42% at 10% -6%, rgba(16, 185, 129, 0.065), transparent 60%),
-      radial-gradient(ellipse 65% 38% at 92% 4%, rgba(34, 211, 238, 0.05), transparent 55%),
-      radial-gradient(ellipse 50% 35% at 75% 98%, rgba(251, 146, 60, 0.03), transparent 60%);
-    background-attachment: fixed;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
     font-family: var(--font-sans);
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+
+  html.dark body {
+    background-image:
+      radial-gradient(ellipse 70% 38% at 12% -6%, rgba(16, 185, 129, 0.045), transparent 60%),
+      radial-gradient(ellipse 60% 34% at 88% 0%, rgba(34, 211, 238, 0.035), transparent 55%);
+    background-attachment: fixed;
+  }
+
+  html.light body {
+    background-image:
+      radial-gradient(ellipse 70% 40% at 12% -10%, rgba(5, 150, 105, 0.045), transparent 62%),
+      radial-gradient(ellipse 60% 34% at 90% 0%, rgba(14, 165, 233, 0.04), transparent 58%);
+    background-attachment: fixed;
   }
 }
 
-/* Architectural Matte Surfaces (replacing generic template glassmorphism) */
+/* ==========================================================================
+   Surfaces & Layout Helpers
+   ========================================================================== */
 .st-panel {
-  background: linear-gradient(175deg, rgba(13, 18, 27, 0.94) 0%, rgba(8, 11, 17, 0.98) 100%);
-  border: 1px solid rgba(148, 163, 184, 0.12);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.035),
-    0 14px 36px -22px rgba(0, 0, 0, 0.9);
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  box-shadow: var(--st-shadow-panel);
 }
 
 .st-panel-elevated {
-  background: linear-gradient(165deg, rgba(18, 25, 38, 0.96) 0%, rgba(9, 13, 20, 0.99) 100%);
-  border: 1px solid rgba(148, 163, 184, 0.17);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
-    0 24px 54px -26px rgba(0, 0, 0, 0.95);
+  background: var(--st-surface-elevated);
+  border: 1px solid var(--st-border-strong);
+  box-shadow: var(--st-shadow-elevated);
 }
 
-/* Frosted glass strictly reserved for floating navigation, popovers, drawers, and modals */
 .st-glass-overlay {
-  background: linear-gradient(155deg, rgba(14, 19, 29, 0.88) 0%, rgba(7, 10, 16, 0.94) 100%);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
-    0 28px 64px -24px rgba(0, 0, 0, 0.96);
+  background: var(--st-overlay);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--st-border);
+  box-shadow: var(--st-shadow-elevated);
 }
 
 .st-perspective {
@@ -76,69 +135,34 @@
 
 .st-cyber-grid {
   background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+    linear-gradient(to right, var(--st-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--st-grid-line) 1px, transparent 1px);
   background-size: 56px 56px;
   mask-image: radial-gradient(ellipse 88% 72% at 50% 22%, #000 28%, transparent 100%);
 }
 
-/* Strategic Kinetic Typography Gradients (Emerald, Lime, Cyan, Orange — zero purple/blue AI tropes) */
-@keyframes st-gradient-shift {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0% 50%;
-  }
-}
-
+/* Subtle static typographic accents — restrained, high-contrast */
 .st-gradient-text {
-  background: linear-gradient(
-    108deg,
-    #f8fafc 0%,
-    #34d399 26%,
-    #22d3ee 52%,
-    #a3e635 76%,
-    #f8fafc 100%
-  );
-  background-size: 240% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: st-gradient-shift 10s ease infinite;
+  color: var(--st-text-primary);
 }
 
 .st-gradient-emerald-lime {
-  background: linear-gradient(110deg, #34d399 0%, #a3e635 48%, #22d3ee 100%);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: st-gradient-shift 8s ease infinite;
+  color: var(--st-accent);
 }
 
 .st-gradient-ember {
-  background: linear-gradient(110deg, #fb923c 0%, #fbbf24 52%, #f43f5e 100%);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: st-gradient-shift 7s ease infinite;
+  color: #ea580c;
+}
+
+html.dark .st-gradient-ember {
+  color: #fb923c;
 }
 
 .st-gradient-cyan-sheen {
-  background: linear-gradient(110deg, #e2e8f0 0%, #22d3ee 42%, #34d399 78%, #f8fafc 100%);
-  background-size: 220% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: st-gradient-shift 11s ease infinite;
+  color: var(--st-text-primary);
 }
 
-/* Smooth Editorial Marquee / Moving Text Ticker */
+/* Smooth Editorial Marquee (pauses on hover, disabled with reduced motion) */
 @keyframes st-marquee {
   0% {
     transform: translate3d(0, 0, 0);
@@ -151,7 +175,7 @@
 .st-marquee-track {
   display: flex;
   width: max-content;
-  animation: st-marquee 38s linear infinite;
+  animation: st-marquee 42s linear infinite;
 }
 
 .st-marquee-container:hover .st-marquee-track {
@@ -171,19 +195,14 @@
 .st-skeleton {
   position: relative;
   overflow: hidden;
-  background: rgba(20, 27, 40, 0.78);
+  background: var(--st-skeleton-bg);
 }
 
 .st-skeleton::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(52, 211, 153, 0.08) 50%,
-    transparent 100%
-  );
+  background: linear-gradient(90deg, transparent 0%, var(--st-skeleton-sheen) 50%, transparent 100%);
   animation: st-shimmer 1.6s infinite;
 }
 
@@ -193,10 +212,10 @@
     opacity: 0;
   }
   20% {
-    opacity: 0.7;
+    opacity: 0.6;
   }
   80% {
-    opacity: 0.7;
+    opacity: 0.6;
   }
   100% {
     transform: translateY(450%);
@@ -219,27 +238,175 @@
   position: sticky;
   top: 0;
   z-index: 10;
-  background: rgba(9, 13, 20, 0.96);
+  background: var(--st-surface);
   backdrop-filter: blur(8px);
 }
 
 /* Custom scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #05070b;
+  background: var(--st-scrollbar-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1c2536;
+  background: var(--st-scrollbar-thumb);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #2f3e57;
+  background: var(--st-scrollbar-thumb-hover);
+}
+
+/* ==========================================================================
+   Light Mode Compatibility Layer
+   Ensures all existing workspace surfaces, tables, badges, modals, and inputs
+   maintain strong WCAG contrast when the user switches to Light Theme.
+   ========================================================================== */
+html.light [class*="bg-[#05070b]"],
+html.light [class*="bg-[#06090f]"],
+html.light [class*="bg-[#070a10]"],
+html.light [class*="bg-[#080c13]"],
+html.light [class*="bg-[#080d16]"],
+html.light [class*="bg-[#090d14]"],
+html.light [class*="bg-[#0a0c10]"],
+html.light [class*="bg-[#0a0f18]"],
+html.light [class*="bg-[#0b1018]"],
+html.light [class*="bg-[#0c111a]"],
+html.light [class*="bg-[#0d131d]"],
+html.light [class*="bg-[#05080d]"],
+html.light [class*="bg-[#0b0f17]"] {
+  background-color: #f8fafc !important;
+}
+
+html.light [class*="bg-[#12090d]"] {
+  background-color: #fef2f2 !important;
+}
+
+html.light [class*="bg-[#08120e]"] {
+  background-color: #ecfdf5 !important;
+}
+
+html.light [class*="bg-slate-800/60"],
+html.light [class*="bg-slate-800/50"],
+html.light [class*="bg-slate-800/40"],
+html.light [class*="bg-slate-900/"] {
+  background-color: #f1f5f9 !important;
+}
+
+html.light [class*="from-[#05070b]"] {
+  --tw-gradient-from: #f4f6f9 !important;
+}
+
+html.light [class*="text-slate-50"],
+html.light [class*="text-slate-100"],
+html.light [class*="text-slate-200"] {
+  color: #0f172a !important;
+}
+
+html.light [class*="text-slate-300"] {
+  color: #334155 !important;
+}
+
+html.light [class*="text-slate-400"] {
+  color: #475569 !important;
+}
+
+html.light [class*="text-slate-500"] {
+  color: #64748b !important;
+}
+
+html.light [class*="text-emerald-200"],
+html.light [class*="text-emerald-300"] {
+  color: #047857 !important;
+}
+
+html.light [class*="text-emerald-400"] {
+  color: #059669 !important;
+}
+
+html.light [class*="text-cyan-200"],
+html.light [class*="text-cyan-300"] {
+  color: #0e7490 !important;
+}
+
+html.light [class*="text-cyan-400"] {
+  color: #0284c7 !important;
+}
+
+html.light [class*="text-orange-200"],
+html.light [class*="text-orange-300"] {
+  color: #c2410c !important;
+}
+
+html.light [class*="text-amber-300"] {
+  color: #b45309 !important;
+}
+
+html.light [class*="text-lime-300"] {
+  color: #4d7c0f !important;
+}
+
+html.light [class*="text-rose-200"],
+html.light [class*="text-rose-300"],
+html.light [class*="text-rose-400"] {
+  color: #be123c !important;
+}
+
+html.light [class*="text-rose-100"] {
+  color: #881337 !important;
+}
+
+html.light [class*="text-emerald-100"] {
+  color: #064e3b !important;
+}
+
+html.light [class*="text-cyan-100"] {
+  color: #164e63 !important;
+}
+
+html.light [class*="border-slate-800"],
+html.light [class*="border-slate-700"] {
+  border-color: #e2e8f0 !important;
+}
+
+html.light [class*="divide-slate-800"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
+
+html.light input,
+html.light select,
+html.light textarea {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+html.light input::placeholder,
+html.light textarea::placeholder {
+  color: #94a3b8;
+}
+
+html.light option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+html.light .bg-black\/75,
+html.light .bg-black\/70 {
+  background-color: rgba(15, 23, 42, 0.35) !important;
+}
+
+/* Hover contrast adjustments for light mode */
+html.light [class*="hover:bg-slate-800/35"]:hover {
+  background-color: #eef2f6 !important;
+}
+
+html.light [class*="hover:text-slate-100"]:hover,
+html.light [class*="hover:text-white"]:hover {
+  color: #0f172a !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -247,10 +414,6 @@
     scroll-behavior: auto;
   }
 
-  .st-gradient-text,
-  .st-gradient-emerald-lime,
-  .st-gradient-ember,
-  .st-gradient-cyan-sheen,
   .st-marquee-track,
   .st-skeleton::after,
   .st-scan-line {

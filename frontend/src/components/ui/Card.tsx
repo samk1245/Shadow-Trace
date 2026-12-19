@@ -15,10 +15,10 @@ interface CardProps {
 }
 
 const SPOT_COLOR: Record<Exclude<AccentColor, "none">, string> = {
-  emerald: "rgba(16, 185, 129, 0.085)",
-  cyan: "rgba(34, 211, 238, 0.085)",
-  orange: "rgba(251, 146, 60, 0.085)",
-  lime: "rgba(163, 230, 53, 0.08)",
+  emerald: "rgba(16, 185, 129, 0.045)",
+  cyan: "rgba(34, 211, 238, 0.045)",
+  orange: "rgba(251, 146, 60, 0.045)",
+  lime: "rgba(163, 230, 53, 0.04)",
 };
 
 const HOVER_BORDER: Record<AccentColor, string> = {

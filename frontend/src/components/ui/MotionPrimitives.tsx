@@ -77,7 +77,7 @@ export function BrandLoader({ message = "Establishing encrypted workspace sessio
   const prefersReduced = useReducedMotion();
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#05070b] px-4 text-slate-200">
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[var(--st-bg)] px-4 text-[var(--st-text-primary)]">
       <div className="st-cyber-grid pointer-events-none absolute inset-0 opacity-60" />
       <div className="relative flex flex-col items-center gap-5 text-center">
         <div className="relative flex h-16 w-16 items-center justify-center">

@@ -30,6 +30,7 @@ import {
 import { Badge } from "../../components/ui/Badge";
 import { Card, ExpandableCard } from "../../components/ui/Card";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import { ThemeToggle } from "../../components/ui/ThemeToggle";
 import { ApiClientError, authApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import type { AccountType, AuthResponse } from "../../types/auth";
@@ -425,7 +426,7 @@ export function AuthScreen({
   }
 
   return (
-    <div className="relative min-h-screen bg-[#05070b] text-slate-100">
+    <div className="relative min-h-screen bg-[var(--st-bg)] text-[var(--st-text-primary)]">
       <AmbientBackdrop intensity="hero" />
 
       <header className="st-glass-overlay sticky top-0 z-30 border-x-0 border-t-0 border-b border-slate-800/80">
@@ -485,6 +486,8 @@ export function AuthScreen({
                     : "Checking API"}
               </span>
             </div>
+
+            <ThemeToggle compact />
 
             <button
               type="button"

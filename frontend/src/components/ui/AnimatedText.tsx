@@ -310,8 +310,8 @@ export const KineticTicker = memo(function KineticTicker({ items, className }: K
 
   return (
     <div className={cn("st-marquee-container relative overflow-hidden", className)}>
-      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-[#05070b] to-transparent" />
-      <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-gradient-to-l from-[#05070b] to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-[var(--st-bg)] to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-gradient-to-l from-[var(--st-bg)] to-transparent" />
       <div className="st-marquee-track gap-8 py-2">
         {[0, 1].map((dup) => (
           <div key={dup} className="flex shrink-0 items-center gap-8">
