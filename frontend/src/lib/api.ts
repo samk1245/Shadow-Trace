@@ -641,7 +641,11 @@ export const loginAnalyzerApi = {
 };
 
 export const dashboardApi = {
-  getOverview: () => requestJson<DashboardOverviewResponse>("/dashboard/overview", { auth: true }),
+  getOverview: (days = 14) =>
+    requestJson<DashboardOverviewResponse>(
+      days === 14 ? "/dashboard/overview" : `/dashboard/overview?days=${days}`,
+      { auth: true },
+    ),
 };
 
 export const threatsApi = {
@@ -653,6 +657,8 @@ export const threatsApi = {
     severity?: SeverityLevel | "";
     source?: IocSource | "";
     confirmedOnly?: boolean;
+    sortBy?: "last_seen_at" | "severity" | "confidence" | "ioc_value";
+    sortDir?: "asc" | "desc";
   }) => {
     const search = new URLSearchParams();
     search.set("page", String(params?.page ?? 1));
@@ -671,6 +677,12 @@ export const threatsApi = {
     }
     if (params?.confirmedOnly) {
       search.set("confirmed_only", "true");
+    }
+    if (params?.sortBy) {
+      search.set("sort_by", params.sortBy);
+    }
+    if (params?.sortDir) {
+      search.set("sort_dir", params.sortDir);
     }
     return requestJson<ThreatIndicatorListResponse>(`/threats?${search.toString()}`, {
       auth: true,
@@ -773,6 +785,9 @@ export const incidentsApi = {
     pageSize?: number;
     status?: IncidentStatus | "";
     severity?: SeverityLevel | "";
+    q?: string;
+    sortBy?: "created_at" | "risk_score" | "severity";
+    sortDir?: "asc" | "desc";
   }) => {
     const search = new URLSearchParams();
     search.set("page", String(params?.page ?? 1));
@@ -782,6 +797,15 @@ export const incidentsApi = {
     }
     if (params?.severity) {
       search.set("severity", params.severity);
+    }
+    if (params?.q?.trim()) {
+      search.set("q", params.q.trim());
+    }
+    if (params?.sortBy) {
+      search.set("sort_by", params.sortBy);
+    }
+    if (params?.sortDir) {
+      search.set("sort_dir", params.sortDir);
     }
     return requestJson<IncidentListResponse>(`/incidents?${search.toString()}`, {
       auth: true,

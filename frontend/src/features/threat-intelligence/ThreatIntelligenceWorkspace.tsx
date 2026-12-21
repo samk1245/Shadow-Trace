@@ -20,6 +20,7 @@ import { ApiClientError, threatsApi } from "../../lib/api";
 import { useEvidenceVault } from "../../lib/investigationStore";
 import type { RoleName } from "../../types/auth";
 import type {
+  IocSource,
   IocType,
   SeverityLevel,
   ThreatGraphResponse,
@@ -68,7 +69,12 @@ export function ThreatIntelligenceWorkspace({
   const [query, setQuery] = useState("");
   const [iocType, setIocType] = useState<IocType | "">("");
   const [severity, setSeverity] = useState<SeverityLevel | "">("");
+  const [sourceFilter, setSourceFilter] = useState<IocSource | "">("");
   const [confirmedOnly, setConfirmedOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<"last_seen_at" | "severity" | "confidence" | "ioc_value">(
+    "last_seen_at",
+  );
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [totalItems, setTotalItems] = useState(0);
@@ -107,7 +113,10 @@ export function ThreatIntelligenceWorkspace({
           q: query,
           iocType,
           severity,
+          source: sourceFilter,
           confirmedOnly,
+          sortBy,
+          sortDir,
         }),
         threatsApi.getGraph(),
       ]);
@@ -120,7 +129,7 @@ export function ThreatIntelligenceWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [confirmedOnly, iocType, page, query, severity]);
+  }, [confirmedOnly, iocType, page, query, severity, sortBy, sortDir, sourceFilter]);
 
   useEffect(() => {
     void loadData();
@@ -676,6 +685,51 @@ export function ThreatIntelligenceWorkspace({
               <option value="low">Low</option>
             </select>
 
+            <select
+              aria-label="Filter by IOC source"
+              value={sourceFilter}
+              onChange={(e) => {
+                setSourceFilter(e.target.value as IocSource | "");
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-slate-200"
+            >
+              <option value="">All Sources</option>
+              <option value="ml_prediction">ML Prediction</option>
+              <option value="static_heuristic">Static Heuristic</option>
+              <option value="external_intel">External Intel</option>
+              <option value="manual_ioc">Manual IOC</option>
+            </select>
+
+            <select
+              aria-label="Sort IOCs by"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(
+                  e.target.value as "last_seen_at" | "severity" | "confidence" | "ioc_value",
+                );
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-slate-200"
+            >
+              <option value="last_seen_at">Sort: Last Seen</option>
+              <option value="severity">Sort: Severity</option>
+              <option value="confidence">Sort: Confidence</option>
+              <option value="ioc_value">Sort: Indicator</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-2 font-mono text-slate-200 transition hover:border-cyan-400/40"
+              title="Toggle sort direction"
+            >
+              {sortDir === "desc" ? "DESC" : "ASC"}
+            </button>
+
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-slate-300">
               <input
                 type="checkbox"
@@ -687,6 +741,23 @@ export function ThreatIntelligenceWorkspace({
               />
               <span>Confirmed Only</span>
             </label>
+
+            {query || iocType || severity || sourceFilter || confirmedOnly ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setIocType("");
+                  setSeverity("");
+                  setSourceFilter("");
+                  setConfirmedOnly(false);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-2 text-slate-400 transition hover:border-slate-700 hover:text-slate-200"
+              >
+                Reset
+              </button>
+            ) : null}
           </div>
         </div>
 

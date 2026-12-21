@@ -7,6 +7,7 @@ import { ErrorBoundary } from "../src/components/ui/ErrorBoundary";
 import { ThemeToggle } from "../src/components/ui/ThemeToggle";
 import { AiAssistantWorkspace } from "../src/features/ai-assistant/AiAssistantWorkspace";
 import { authApi } from "../src/lib/api";
+import { sanitizeCsvCell } from "../src/lib/csv";
 import { ThemeProvider } from "../src/lib/theme";
 import { NAV_SECTIONS } from "../src/types/navigation";
 
@@ -159,5 +160,13 @@ describe("ShadowTrace Interactive UI Primitives", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/Simulated panel crash/i);
     expect(screen.getByRole("button", { name: /Try again/i })).toBeInTheDocument();
     consoleSpy.mockRestore();
+  });
+
+  it("neutralizes spreadsheet formula injection in CSV export cells", () => {
+    expect(sanitizeCsvCell("=cmd|' /C calc'!A0")).toBe("'=cmd|' /C calc'!A0");
+    expect(sanitizeCsvCell("+1+1")).toBe("'+1+1");
+    expect(sanitizeCsvCell("-2+3")).toBe("'-2+3");
+    expect(sanitizeCsvCell("@SUM(A1:A2)")).toBe("'@SUM(A1:A2)");
+    expect(sanitizeCsvCell('phishing, "urgent"')).toBe('"phishing, ""urgent"""');
   });
 });

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_current_auth, get_db, require_role
@@ -87,6 +87,9 @@ async def list_incidents(
         default=None, alias="status"
     ),
     severity: Literal["low", "medium", "high", "critical"] | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=256),
+    sort_by: Literal["created_at", "risk_score", "severity"] = Query(default="created_at"),
+    sort_dir: Literal["asc", "desc"] = Query(default="desc"),
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> IncidentListResponse:
@@ -96,16 +99,38 @@ async def list_incidents(
         filters.append(SecurityIncident.status == incident_status)
     if severity is not None:
         filters.append(SecurityIncident.severity == severity)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                SecurityIncident.title.ilike(needle),
+                SecurityIncident.description.ilike(needle),
+            )
+        )
 
     total_items = int((await db.scalar(select(func.count(SecurityIncident.id)).where(*filters))) or 0)
     total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
     offset = (page - 1) * page_size
 
+    severity_rank = case(
+        (SecurityIncident.severity == "critical", 4),
+        (SecurityIncident.severity == "high", 3),
+        (SecurityIncident.severity == "medium", 2),
+        else_=1,
+    )
+    sort_column_map = {
+        "created_at": SecurityIncident.created_at,
+        "risk_score": SecurityIncident.risk_score,
+        "severity": severity_rank,
+    }
+    order_expr = sort_column_map[sort_by]
+    order_clause = order_expr.asc() if sort_dir == "asc" else order_expr.desc()
+
     rows = (
         await db.scalars(
             select(SecurityIncident)
             .where(*filters)
-            .order_by(SecurityIncident.created_at.desc())
+            .order_by(order_clause, SecurityIncident.created_at.desc())
             .offset(offset)
             .limit(page_size)
         )

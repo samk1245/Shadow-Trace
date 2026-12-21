@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +32,7 @@ router = APIRouter(prefix="/dashboard", tags=["Dashboard Overview"])
     summary="Retrieve live workspace security posture score, KPI totals, and activity trends",
 )
 async def get_dashboard_overview(
+    days: int = Query(default=14, ge=7, le=30),
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> DashboardOverviewResponse:
@@ -109,10 +110,10 @@ async def get_dashboard_overview(
     )
 
     today = datetime.now(UTC).date()
-    days = [(today - timedelta(days=offset)) for offset in range(13, -1, -1)]
+    day_list = [(today - timedelta(days=offset)) for offset in range(days - 1, -1, -1)]
     trend_map: dict[str, dict[str, int]] = {
         d.isoformat(): {"url": 0, "file": 0, "email": 0, "login_anomalies": 0}
-        for d in days
+        for d in day_list
     }
     for item in url_rows:
         key = ensure_utc(item.created_at).date().isoformat()
@@ -133,7 +134,7 @@ async def get_dashboard_overview(
                 trend_map[key]["login_anomalies"] += 1
 
     activity_trend = [
-        ActivityTrendPoint(date=d.isoformat(), **trend_map[d.isoformat()]) for d in days
+        ActivityTrendPoint(date=d.isoformat(), **trend_map[d.isoformat()]) for d in day_list
     ]
 
     return DashboardOverviewResponse(

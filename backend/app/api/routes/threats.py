@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_current_auth, get_db, require_role
@@ -117,6 +117,10 @@ async def list_threat_indicators(
     confirmed_only: bool = Query(default=False),
     date_from: datetime | None = Query(default=None),
     date_to: datetime | None = Query(default=None),
+    sort_by: Literal["last_seen_at", "severity", "confidence", "ioc_value"] = Query(
+        default="last_seen_at"
+    ),
+    sort_dir: Literal["asc", "desc"] = Query(default="desc"),
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> ThreatIndicatorListResponse:
@@ -135,11 +139,26 @@ async def list_threat_indicators(
     total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
     offset = (page - 1) * page_size
 
+    severity_rank = case(
+        (ThreatIndicator.severity == "critical", 4),
+        (ThreatIndicator.severity == "high", 3),
+        (ThreatIndicator.severity == "medium", 2),
+        else_=1,
+    )
+    sort_column_map = {
+        "last_seen_at": ThreatIndicator.last_seen_at,
+        "severity": severity_rank,
+        "confidence": ThreatIndicator.confidence,
+        "ioc_value": ThreatIndicator.ioc_value,
+    }
+    order_expr = sort_column_map[sort_by]
+    order_clause = order_expr.asc() if sort_dir == "asc" else order_expr.desc()
+
     rows = (
         await db.scalars(
             select(ThreatIndicator)
             .where(*filters)
-            .order_by(ThreatIndicator.last_seen_at.desc())
+            .order_by(order_clause, ThreatIndicator.last_seen_at.desc())
             .offset(offset)
             .limit(page_size)
         )

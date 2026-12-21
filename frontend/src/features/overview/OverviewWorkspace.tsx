@@ -76,6 +76,10 @@ export function OverviewWorkspace({
   const prefersReduced = useReducedMotion();
   const [overview, setOverview] = useState<DashboardOverviewResponse | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [trendDays, setTrendDays] = useState<7 | 14 | 30>(14);
+  const [liveSync, setLiveSync] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [activeTab, setActiveTab] = useState<OverviewTab>("analytics");
   const [expandedModuleId, setExpandedModuleId] = useState<string | null>(null);
@@ -92,21 +96,37 @@ export function OverviewWorkspace({
     "settings",
   ]);
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (daysWindow: 7 | 14 | 30 = trendDays) => {
     setOverviewLoading(true);
+    setOverviewError(null);
     try {
-      const data = await dashboardApi.getOverview();
+      const data = await dashboardApi.getOverview(daysWindow);
       setOverview(data);
-    } catch {
-      setOverview(null);
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+    } catch (err) {
+      setOverviewError(
+        err instanceof Error ? err.message : "Failed to load workspace dashboard telemetry.",
+      );
     } finally {
       setOverviewLoading(false);
     }
-  }, []);
+  }, [trendDays]);
 
   useEffect(() => {
-    void loadOverview();
-  }, [loadOverview, activeWorkspace.id]);
+    void loadOverview(trendDays);
+  }, [loadOverview, trendDays, activeWorkspace.id]);
+
+  useEffect(() => {
+    if (!liveSync) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        void loadOverview(trendDays);
+      }
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [liveSync, loadOverview, trendDays]);
 
   const postureScore = overview?.posture_score ?? activeWorkspace.posture_score ?? 100;
   const postureGrade = overview?.posture_grade ?? "Strong";
@@ -114,20 +134,42 @@ export function OverviewWorkspace({
   const ringOffset =
     ringCircumference - (Math.max(0, Math.min(100, postureScore)) / 100) * ringCircumference;
 
-  const severityChartData = overview
+  const severityChartData = overview?.severity_distribution
     ? [
-        { level: "Low", count: overview.severity_distribution.low },
-        { level: "Medium", count: overview.severity_distribution.medium },
-        { level: "High", count: overview.severity_distribution.high },
-        { level: "Critical", count: overview.severity_distribution.critical },
+        { level: "Low", count: overview.severity_distribution.low ?? 0 },
+        { level: "Medium", count: overview.severity_distribution.medium ?? 0 },
+        { level: "High", count: overview.severity_distribution.high ?? 0 },
+        { level: "Critical", count: overview.severity_distribution.critical ?? 0 },
       ]
     : [];
 
-  const totalInspected = overview
-    ? overview.module_counts.url_scans +
-      overview.module_counts.file_scans +
-      overview.module_counts.email_scans
+  const totalInspected = overview?.module_counts
+    ? (overview.module_counts.url_scans ?? 0) +
+      (overview.module_counts.file_scans ?? 0) +
+      (overview.module_counts.email_scans ?? 0)
     : 0;
+
+  const totalVerdicts = overview?.classification_totals
+    ? (overview.classification_totals.benign ?? 0) +
+      (overview.classification_totals.suspicious ?? 0) +
+      (overview.classification_totals.malicious ?? 0)
+    : 0;
+  const flaggedRate =
+    totalVerdicts > 0 && overview?.classification_totals
+      ? Math.round(
+          (((overview.classification_totals.suspicious ?? 0) +
+            (overview.classification_totals.malicious ?? 0)) /
+            totalVerdicts) *
+            100,
+        )
+      : 0;
+  const anomalyRate =
+    overview?.module_counts && (overview.module_counts.login_events ?? 0) > 0
+      ? Math.round(
+          ((overview.module_counts.anomalous_logins ?? 0) / overview.module_counts.login_events) *
+            100,
+        )
+      : 0;
 
   return (
     <div className="min-w-0 space-y-8 overflow-x-hidden">
@@ -146,6 +188,16 @@ export function OverviewWorkspace({
           description={error}
           actionLabel="Retry Connection"
           onAction={onRetry}
+        />
+      ) : null}
+
+      {overviewError ? (
+        <StatusBanner
+          variant="error"
+          title="Dashboard Telemetry Unavailable"
+          description={overviewError}
+          actionLabel="Retry Telemetry"
+          onAction={() => void loadOverview(trendDays)}
         />
       ) : null}
 
@@ -431,22 +483,56 @@ export function OverviewWorkspace({
             ) : overview ? (
               <div className="grid gap-6 lg:grid-cols-12">
                 <Card className="min-w-0 lg:col-span-8" glow="emerald" accentTop="emerald">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
-                        14-Day Threat & Scan Activity
+                        {trendDays}-Day Threat & Scan Activity
                       </h3>
                       <p className="text-[11px] text-slate-500">
                         Multi-pipeline telemetry across URLs, emails, static binaries, and auth logs
                       </p>
                     </div>
-                    <div className="flex items-center gap-3 font-mono text-[11px]">
-                      <span className="text-rose-300">
-                        Malicious: {overview.classification_totals.malicious}
-                      </span>
-                      <span className="text-orange-300">
-                        Suspicious: {overview.classification_totals.suspicious}
-                      </span>
+                    <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px]">
+                      <div
+                        role="group"
+                        aria-label="Activity trend window"
+                        className="inline-flex rounded-lg border border-slate-800 bg-[#05070b] p-0.5"
+                      >
+                        {([7, 14, 30] as const).map((daysOption) => (
+                          <button
+                            key={daysOption}
+                            type="button"
+                            onClick={() => setTrendDays(daysOption)}
+                            className={cn(
+                              "rounded-md px-2 py-0.5 text-[10px] font-semibold transition",
+                              trendDays === daysOption
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : "text-slate-400 hover:text-slate-200",
+                            )}
+                          >
+                            {daysOption}D
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLiveSync((prev) => !prev)}
+                        title={lastSyncedAt ? `Last synced ${lastSyncedAt}` : "Toggle 30s live telemetry sync"}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[10px] transition",
+                          liveSync
+                            ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                            : "border-slate-800 bg-[#05070b] text-slate-400",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 rounded-full",
+                            liveSync ? "animate-pulse bg-emerald-400" : "bg-slate-600",
+                          )}
+                        />
+                        <span>{liveSync ? "Live 30s" : "Paused"}</span>
+                      </button>
                     </div>
                   </div>
                   <div className="mt-4 h-[220px] w-full min-w-0">
@@ -600,6 +686,85 @@ export function OverviewWorkspace({
               </div>
             ) : null}
 
+            {overview ? (
+              <div className="st-panel grid gap-5 rounded-xl p-5 lg:grid-cols-12 lg:items-center">
+                <div className="min-w-0 space-y-3 lg:col-span-7">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                      Classification Verdict Distribution
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                      <span className="text-emerald-300">
+                        Benign: {overview.classification_totals?.benign ?? 0}
+                      </span>
+                      <span className="text-orange-300">
+                        Suspicious: {overview.classification_totals?.suspicious ?? 0}
+                      </span>
+                      <span className="text-rose-300">
+                        Malicious: {overview.classification_totals?.malicious ?? 0}
+                      </span>
+                      <span className="text-cyan-300">
+                        Flagged Rate: {flaggedRate}%
+                      </span>
+                      <span className="text-slate-400">
+                        Auth Anomaly: {anomalyRate}%
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-800/80">
+                    {totalVerdicts > 0 && overview.classification_totals ? (
+                      <>
+                        <div
+                          className="h-full bg-emerald-400 transition-all duration-500"
+                          style={{
+                            width: `${((overview.classification_totals.benign ?? 0) / totalVerdicts) * 100}%`,
+                          }}
+                        />
+                        <div
+                          className="h-full bg-orange-400 transition-all duration-500"
+                          style={{
+                            width: `${((overview.classification_totals.suspicious ?? 0) / totalVerdicts) * 100}%`,
+                          }}
+                        />
+                        <div
+                          className="h-full bg-rose-500 transition-all duration-500"
+                          style={{
+                            width: `${((overview.classification_totals.malicious ?? 0) / totalVerdicts) * 100}%`,
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <div className="h-full w-full bg-slate-800" />
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-start gap-2 border-t border-slate-800/75 pt-4 lg:col-span-5 lg:justify-end lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+                  <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                    Quick Triage
+                  </span>
+                  {(
+                    [
+                      { id: "url-analyzer", label: "Scan URL" },
+                      { id: "file-analyzer", label: "Inspect File" },
+                      { id: "email-intelligence", label: "Analyze Email" },
+                      { id: "login-monitoring", label: "Audit Logins" },
+                    ] as const
+                  ).map((action) => (
+                    <button
+                      key={action.id}
+                      type="button"
+                      onClick={() => onNavigateModule(action.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-emerald-500/40 hover:text-emerald-300"
+                    >
+                      <span>{action.label}</span>
+                      <ArrowRight className="h-3 w-3 text-slate-500" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             {overview && (overview.recent_incidents.length > 0 || overview.recent_iocs.length > 0) ? (
               <ScrollReveal>
                 <div className="grid gap-6 lg:grid-cols-2">
@@ -623,9 +788,11 @@ export function OverviewWorkspace({
                     ) : (
                       <div className="mt-2 divide-y divide-slate-800/60">
                         {overview.recent_incidents.map((inc) => (
-                          <div
+                          <button
                             key={inc.id}
-                            className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                            type="button"
+                            onClick={() => onNavigateModule("incident-reports")}
+                            className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-xs transition hover:bg-slate-800/40"
                           >
                             <div className="min-w-0">
                               <p className="truncate font-medium text-slate-100">{inc.title}</p>
@@ -642,7 +809,7 @@ export function OverviewWorkspace({
                             >
                               {inc.severity}
                             </Badge>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     )}

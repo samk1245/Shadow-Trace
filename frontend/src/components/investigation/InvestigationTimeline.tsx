@@ -1,9 +1,11 @@
 import { motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
+  ArrowUpDown,
   Bookmark,
   BookmarkCheck,
   Clock,
+  Download,
   FileSearch,
   Globe,
   MailWarning,
@@ -21,6 +23,7 @@ import {
   urlAnalyzerApi,
 } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { downloadCsvFile, downloadJsonFile } from "../../lib/csv";
 import { useEvidenceVault, type VaultEntityType } from "../../lib/investigationStore";
 import type { NavSectionId } from "../../types/navigation";
 import { Badge, type BadgeTone } from "../ui/Badge";
@@ -92,6 +95,9 @@ export function InvestigationTimeline({
   const [entries, setEntries] = useState<TimelineEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState<VaultEntityType | "">("");
+  const [verdictFilter, setVerdictFilter] = useState<"" | "high_risk" | "medium_risk" | "low_risk">("");
+  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
+  const [visibleCount, setVisibleCount] = useState(25);
   const [query, setQuery] = useState("");
   const { bookmarkEvidence, isBookmarked } = useEvidenceVault(workspaceId);
 
@@ -202,9 +208,24 @@ export function InvestigationTimeline({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return entries.filter((entry) => {
+    const highRiskSet = new Set(["malicious", "critical", "high", "anomalous"]);
+    const medRiskSet = new Set(["suspicious", "medium"]);
+
+    const list = entries.filter((entry) => {
       if (filterType && entry.entityType !== filterType) {
         return false;
+      }
+      if (verdictFilter) {
+        const v = entry.severityOrVerdict.toLowerCase();
+        if (verdictFilter === "high_risk" && !highRiskSet.has(v)) {
+          return false;
+        }
+        if (verdictFilter === "medium_risk" && !medRiskSet.has(v)) {
+          return false;
+        }
+        if (verdictFilter === "low_risk" && (highRiskSet.has(v) || medRiskSet.has(v))) {
+          return false;
+        }
       }
       if (
         q &&
@@ -215,7 +236,30 @@ export function InvestigationTimeline({
       }
       return true;
     });
-  }, [entries, filterType, query]);
+
+    return [...list].sort((a, b) => {
+      const diff = new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+      return sortOrder === "desc" ? diff : -diff;
+    });
+  }, [entries, filterType, query, sortOrder, verdictFilter]);
+
+  function handleExportCsv() {
+    downloadCsvFile(
+      "shadowtrace-investigation-timeline.csv",
+      ["Timestamp", "Category", "Verdict/Severity", "Title", "Detail"],
+      filtered.map((item) => [
+        item.timestamp,
+        TYPE_META[item.entityType].label,
+        item.severityOrVerdict,
+        item.title,
+        item.detail,
+      ]),
+    );
+  }
+
+  function handleExportJson() {
+    downloadJsonFile("shadowtrace-investigation-timeline.json", filtered);
+  }
 
   return (
     <div className="st-panel rounded-xl p-5 sm:p-6">
@@ -247,7 +291,10 @@ export function InvestigationTimeline({
           <select
             aria-label="Filter timeline category"
             value={filterType}
-            onChange={(e) => setFilterType(e.target.value as VaultEntityType | "")}
+            onChange={(e) => {
+              setFilterType(e.target.value as VaultEntityType | "");
+              setVisibleCount(25);
+            }}
             className="rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
           >
             <option value="">All Events</option>
@@ -258,6 +305,50 @@ export function InvestigationTimeline({
             <option value="login">Login Batches</option>
             <option value="ioc">IOCs</option>
           </select>
+
+          <select
+            aria-label="Filter timeline severity"
+            value={verdictFilter}
+            onChange={(e) => {
+              setVerdictFilter(e.target.value as "" | "high_risk" | "medium_risk" | "low_risk");
+              setVisibleCount(25);
+            }}
+            className="rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+          >
+            <option value="">All Verdicts</option>
+            <option value="high_risk">Malicious / High</option>
+            <option value="medium_risk">Suspicious / Medium</option>
+            <option value="low_risk">Benign / Low</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200 transition hover:border-cyan-400/40"
+          >
+            <ArrowUpDown className="h-3.5 w-3.5 text-cyan-400" />
+            <span>{sortOrder === "desc" ? "Newest" : "Oldest"}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200 transition hover:border-emerald-400/40 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5 text-emerald-400" />
+            <span>CSV</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={handleExportJson}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200 transition hover:border-emerald-400/40 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5 text-cyan-400" />
+            <span>JSON</span>
+          </button>
         </div>
       </div>
 
@@ -271,7 +362,7 @@ export function InvestigationTimeline({
           </div>
         ) : (
           <ol className="relative ml-3 space-y-3 border-l border-slate-800/90 pl-5">
-            {filtered.slice(0, 25).map((entry, idx) => {
+            {filtered.slice(0, visibleCount).map((entry, idx) => {
               const meta = TYPE_META[entry.entityType];
               const Icon = meta.icon;
               const saved = isBookmarked(entry.entityType, entry.entityId);
@@ -282,7 +373,7 @@ export function InvestigationTimeline({
                   initial={prefersReduced ? false : { opacity: 0, x: -12 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ duration: 0.24, delay: Math.min(idx * 0.03, 0.3), ease: [0.22, 1, 0.36, 1] }}
-                  className="group relative rounded-lg border border-slate-800/75 bg-[#070b12] px-4 py-3 text-xs transition hover:border-slate-700"
+                  className="group relative rounded-lg border border-slate-800/75 bg-[#080c13] px-4 py-3 text-xs transition hover:border-slate-700"
                 >
                   <span className="absolute -left-[27px] top-4 flex h-3 w-3 items-center justify-center rounded-full border border-slate-700 bg-[#05070b]">
                     <span className={cn("h-1.5 w-1.5 rounded-full", meta.dotClass)} />
@@ -356,6 +447,17 @@ export function InvestigationTimeline({
             })}
           </ol>
         )}
+        {!loading && filtered.length > visibleCount ? (
+          <div className="mt-4 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + 25)}
+              className="rounded-lg border border-slate-800 bg-[#05070b] px-4 py-1.5 text-xs font-medium text-cyan-300 transition hover:border-cyan-400/40"
+            >
+              Show More ({filtered.length - visibleCount} remaining)
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

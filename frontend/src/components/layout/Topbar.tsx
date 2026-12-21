@@ -59,6 +59,7 @@ export function Topbar({
   const [commandQuery, setCommandQuery] = useState("");
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notifFilter, setNotifFilter] = useState<"all" | "unread" | "high">("all");
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const { items: vaultItems } = useEvidenceVault(activeWorkspace.id);
 
@@ -75,6 +76,16 @@ export function Topbar({
   useEffect(() => {
     void loadNotifications();
   }, [loadNotifications, activeWorkspace.id]);
+
+  // Real-time background polling for security notifications when tab is visible
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        void loadNotifications();
+      }
+    }, 20000);
+    return () => window.clearInterval(timer);
+  }, [loadNotifications]);
 
   // Global Cmd/Ctrl+K command palette shortcut
   useEffect(() => {
@@ -128,6 +139,18 @@ export function Topbar({
       // Ignore
     }
   }
+
+  const filteredNotifications = useMemo(() => {
+    return notifications.filter((n) => {
+      if (notifFilter === "unread" && n.is_read) {
+        return false;
+      }
+      if (notifFilter === "high" && n.severity !== "high" && n.severity !== "critical") {
+        return false;
+      }
+      return true;
+    });
+  }, [notifFilter, notifications]);
 
   const filteredSections = useMemo(() => {
     const q = commandQuery.trim().toLowerCase();
@@ -285,13 +308,39 @@ export function Topbar({
                     ) : null}
                   </div>
 
+                  <div className="mt-2 flex items-center gap-1.5">
+                    {(
+                      [
+                        { id: "all", label: "All" },
+                        { id: "unread", label: "Unread" },
+                        { id: "high", label: "High / Critical" },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setNotifFilter(f.id)}
+                        className={cn(
+                          "rounded-md px-2 py-0.5 text-[10px] font-medium transition",
+                          notifFilter === f.id
+                            ? "bg-cyan-500/20 text-cyan-200"
+                            : "bg-slate-900/50 text-slate-400 hover:text-slate-200",
+                        )}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">
-                    {notifications.length === 0 ? (
+                    {filteredNotifications.length === 0 ? (
                       <p className="py-5 text-center text-xs text-slate-400">
-                        No security notifications yet.
+                        {notifications.length === 0
+                          ? "No security notifications yet."
+                          : "No notifications match this filter."}
                       </p>
                     ) : (
-                      notifications.map((n) => (
+                      filteredNotifications.map((n) => (
                         <div
                           key={n.id}
                           className={cn(
@@ -309,15 +358,29 @@ export function Topbar({
                             >
                               {n.severity}
                             </Badge>
-                            {!n.is_read ? (
-                              <button
-                                type="button"
-                                onClick={() => void handleMarkRead(n.id)}
-                                className="text-[10px] text-cyan-300 hover:underline"
-                              >
-                                Mark read
-                              </button>
-                            ) : null}
+                            <div className="flex items-center gap-2">
+                              {n.incident_id ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onSelectSection("incident-reports");
+                                    setNotifOpen(false);
+                                  }}
+                                  className="text-[10px] text-emerald-300 hover:underline"
+                                >
+                                  View Incident
+                                </button>
+                              ) : null}
+                              {!n.is_read ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleMarkRead(n.id)}
+                                  className="text-[10px] text-cyan-300 hover:underline"
+                                >
+                                  Mark read
+                                </button>
+                              ) : null}
+                            </div>
                           </div>
                           <p className="mt-1 font-medium text-slate-100">{n.title}</p>
                           <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-400">

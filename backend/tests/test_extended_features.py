@@ -286,3 +286,65 @@ def test_incident_ioc_linking_workspace_pdf_and_ai_login_grounding(
         for c in chat_body["citations"]
     )
     assert len(chat_body["recommended_steps"]) >= 1
+
+
+def test_dashboard_window_and_sorting_apis(client: TestClient) -> None:
+    owner = _register(client, "sorting-owner@sec.io", "SortOwner")
+    headers = {"Authorization": f"Bearer {owner['tokens']['access_token']}"}
+
+    # Dashboard activity trend window supports 7, 14, and 30 days
+    ov7 = client.get("/api/dashboard/overview?days=7", headers=headers)
+    assert ov7.status_code == 200
+    assert len(ov7.json()["activity_trend"]) == 7
+
+    ov30 = client.get("/api/dashboard/overview?days=30", headers=headers)
+    assert ov30.status_code == 200
+    assert len(ov30.json()["activity_trend"]) == 30
+
+    # Create low & critical IOCs and verify semantic severity sorting
+    for val, sev in [("low-host.example", "low"), ("crit-host.example", "critical")]:
+        resp = client.post(
+            "/api/threats",
+            headers=headers,
+            json={
+                "ioc_type": "domain",
+                "ioc_value": val,
+                "category": "sorting_test",
+                "severity": sev,
+                "confidence": 0.85,
+                "is_confirmed_malicious": sev == "critical",
+                "tags": ["test"],
+            },
+        )
+        assert resp.status_code == 201
+
+    desc_iocs = client.get("/api/threats?sort_by=severity&sort_dir=desc", headers=headers)
+    assert desc_iocs.status_code == 200
+    assert desc_iocs.json()["items"][0]["severity"] == "critical"
+
+    asc_iocs = client.get("/api/threats?sort_by=severity&sort_dir=asc", headers=headers)
+    assert asc_iocs.status_code == 200
+    assert asc_iocs.json()["items"][0]["severity"] == "low"
+
+    # Create incidents and verify search + risk_score sorting
+    for title, risk in [("Low Risk Probe", 22), ("Critical Phishing Wave", 94)]:
+        resp = client.post(
+            "/api/incidents",
+            headers=headers,
+            json={
+                "title": title,
+                "description": "Testing incident search and risk score ordering.",
+                "severity": "high" if risk > 50 else "low",
+                "risk_score": risk,
+            },
+        )
+        assert resp.status_code == 201
+
+    inc_search = client.get("/api/incidents?q=Phishing", headers=headers)
+    assert inc_search.status_code == 200
+    assert len(inc_search.json()["items"]) == 1
+    assert inc_search.json()["items"][0]["title"] == "Critical Phishing Wave"
+
+    inc_sorted = client.get("/api/incidents?sort_by=risk_score&sort_dir=desc", headers=headers)
+    assert inc_sorted.status_code == 200
+    assert inc_sorted.json()["items"][0]["risk_score"] == 94
