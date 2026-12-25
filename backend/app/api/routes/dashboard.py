@@ -1,9 +1,9 @@
 """Dashboard Overview endpoint computing live telemetry, posture score, trends, and ML status."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_current_auth, get_db
@@ -43,99 +43,179 @@ async def get_dashboard_overview(
     )
     await db.commit()
 
-    url_rows = (
-        await db.scalars(
-            select(UrlAnalysis)
-            .where(UrlAnalysis.workspace_id == ws_id)
-            .order_by(UrlAnalysis.created_at.desc())
+    async def _scan_stats(model: type[UrlAnalysis] | type[FileAnalysis] | type[EmailAnalysis]):
+        row = (
+            await db.execute(
+                select(
+                    func.count(model.id),
+                    func.coalesce(func.sum(case((model.classification == "benign", 1), else_=0)), 0),
+                    func.coalesce(
+                        func.sum(case((model.classification == "suspicious", 1), else_=0)), 0
+                    ),
+                    func.coalesce(
+                        func.sum(case((model.classification == "malicious", 1), else_=0)), 0
+                    ),
+                ).where(model.workspace_id == ws_id)
+            )
+        ).one()
+        return int(row[0] or 0), int(row[1] or 0), int(row[2] or 0), int(row[3] or 0)
+
+    url_total, url_benign, url_suspicious, url_malicious = await _scan_stats(UrlAnalysis)
+    file_total, file_benign, file_suspicious, file_malicious = await _scan_stats(FileAnalysis)
+    email_total, email_benign, email_suspicious, email_malicious = await _scan_stats(EmailAnalysis)
+
+    login_row = (
+        await db.execute(
+            select(
+                func.count(LoginEvent.id),
+                func.coalesce(func.sum(case((LoginEvent.is_anomalous.is_(True), 1), else_=0)), 0),
+            ).where(LoginEvent.workspace_id == ws_id)
         )
-    ).all()
-    file_rows = (
-        await db.scalars(
-            select(FileAnalysis)
-            .where(FileAnalysis.workspace_id == ws_id)
-            .order_by(FileAnalysis.created_at.desc())
+    ).one()
+    login_total = int(login_row[0] or 0)
+    anomalous_logins = int(login_row[1] or 0)
+
+    ioc_row = (
+        await db.execute(
+            select(
+                func.count(ThreatIndicator.id),
+                func.coalesce(
+                    func.sum(case((ThreatIndicator.is_confirmed_malicious.is_(True), 1), else_=0)), 0
+                ),
+                func.coalesce(
+                    func.sum(case((ThreatIndicator.severity == "low", 1), else_=0)), 0
+                ),
+                func.coalesce(
+                    func.sum(case((ThreatIndicator.severity == "medium", 1), else_=0)), 0
+                ),
+                func.coalesce(
+                    func.sum(case((ThreatIndicator.severity == "high", 1), else_=0)), 0
+                ),
+                func.coalesce(
+                    func.sum(case((ThreatIndicator.severity == "critical", 1), else_=0)), 0
+                ),
+            ).where(ThreatIndicator.workspace_id == ws_id)
         )
-    ).all()
-    email_rows = (
-        await db.scalars(
-            select(EmailAnalysis)
-            .where(EmailAnalysis.workspace_id == ws_id)
-            .order_by(EmailAnalysis.created_at.desc())
-        )
-    ).all()
-    login_rows = (
-        await db.scalars(
-            select(LoginEvent)
-            .where(LoginEvent.workspace_id == ws_id)
-            .order_by(LoginEvent.created_at.desc())
-        )
-    ).all()
-    ioc_rows = (
-        await db.scalars(
-            select(ThreatIndicator)
-            .where(ThreatIndicator.workspace_id == ws_id)
-            .order_by(ThreatIndicator.last_seen_at.desc())
-        )
-    ).all()
-    incident_rows = (
-        await db.scalars(
-            select(SecurityIncident)
-            .where(SecurityIncident.workspace_id == ws_id)
-            .order_by(SecurityIncident.created_at.desc())
-        )
-    ).all()
-    unread_notifs = (
-        await db.scalars(
-            select(Notification).where(
-                Notification.workspace_id == ws_id,
-                Notification.user_id == auth.user.id,
-                Notification.is_read.is_(False),
+    ).one()
+    total_iocs = int(ioc_row[0] or 0)
+    confirmed_malicious_iocs = int(ioc_row[1] or 0)
+
+    open_incidents = int(
+        (
+            await db.scalar(
+                select(func.count(SecurityIncident.id)).where(
+                    SecurityIncident.workspace_id == ws_id,
+                    SecurityIncident.status.in_(["open", "investigating"]),
+                )
             )
         )
-    ).all()
+        or 0
+    )
+    unread_notifs_count = int(
+        (
+            await db.scalar(
+                select(func.count(Notification.id)).where(
+                    Notification.workspace_id == ws_id,
+                    Notification.user_id == auth.user.id,
+                    Notification.is_read.is_(False),
+                )
+            )
+        )
+        or 0
+    )
 
-    all_scans = [*url_rows, *file_rows, *email_rows]
     cls_counts = ClassificationBreakdown(
-        benign=sum(1 for x in all_scans if x.classification == "benign"),
-        suspicious=sum(1 for x in all_scans if x.classification == "suspicious"),
-        malicious=sum(1 for x in all_scans if x.classification == "malicious"),
+        benign=url_benign + file_benign + email_benign,
+        suspicious=url_suspicious + file_suspicious + email_suspicious,
+        malicious=url_malicious + file_malicious + email_malicious,
     )
 
     sev_counts = SeverityBreakdown(
-        low=sum(1 for i in ioc_rows if i.severity == "low"),
-        medium=sum(1 for i in ioc_rows if i.severity == "medium"),
-        high=sum(1 for i in ioc_rows if i.severity == "high"),
-        critical=sum(1 for i in ioc_rows if i.severity == "critical"),
+        low=int(ioc_row[2] or 0),
+        medium=int(ioc_row[3] or 0),
+        high=int(ioc_row[4] or 0),
+        critical=int(ioc_row[5] or 0),
     )
 
     today = datetime.now(UTC).date()
     day_list = [(today - timedelta(days=offset)) for offset in range(days - 1, -1, -1)]
+    window_start = datetime.combine(day_list[0], time.min, tzinfo=UTC)
     trend_map: dict[str, dict[str, int]] = {
         d.isoformat(): {"url": 0, "file": 0, "email": 0, "login_anomalies": 0}
         for d in day_list
     }
-    for item in url_rows:
-        key = ensure_utc(item.created_at).date().isoformat()
+
+    url_dates = (
+        await db.scalars(
+            select(UrlAnalysis.created_at).where(
+                UrlAnalysis.workspace_id == ws_id,
+                UrlAnalysis.created_at >= window_start,
+            )
+        )
+    ).all()
+    file_dates = (
+        await db.scalars(
+            select(FileAnalysis.created_at).where(
+                FileAnalysis.workspace_id == ws_id,
+                FileAnalysis.created_at >= window_start,
+            )
+        )
+    ).all()
+    email_dates = (
+        await db.scalars(
+            select(EmailAnalysis.created_at).where(
+                EmailAnalysis.workspace_id == ws_id,
+                EmailAnalysis.created_at >= window_start,
+            )
+        )
+    ).all()
+    login_anomaly_dates = (
+        await db.scalars(
+            select(LoginEvent.created_at).where(
+                LoginEvent.workspace_id == ws_id,
+                LoginEvent.is_anomalous.is_(True),
+                LoginEvent.created_at >= window_start,
+            )
+        )
+    ).all()
+
+    for dt in url_dates:
+        key = ensure_utc(dt).date().isoformat()
         if key in trend_map:
             trend_map[key]["url"] += 1
-    for item in file_rows:
-        key = ensure_utc(item.created_at).date().isoformat()
+    for dt in file_dates:
+        key = ensure_utc(dt).date().isoformat()
         if key in trend_map:
             trend_map[key]["file"] += 1
-    for item in email_rows:
-        key = ensure_utc(item.created_at).date().isoformat()
+    for dt in email_dates:
+        key = ensure_utc(dt).date().isoformat()
         if key in trend_map:
             trend_map[key]["email"] += 1
-    for item in login_rows:
-        if item.is_anomalous:
-            key = ensure_utc(item.created_at).date().isoformat()
-            if key in trend_map:
-                trend_map[key]["login_anomalies"] += 1
+    for dt in login_anomaly_dates:
+        key = ensure_utc(dt).date().isoformat()
+        if key in trend_map:
+            trend_map[key]["login_anomalies"] += 1
 
     activity_trend = [
         ActivityTrendPoint(date=d.isoformat(), **trend_map[d.isoformat()]) for d in day_list
     ]
+
+    recent_incidents_rows = (
+        await db.scalars(
+            select(SecurityIncident)
+            .where(SecurityIncident.workspace_id == ws_id)
+            .order_by(SecurityIncident.created_at.desc())
+            .limit(5)
+        )
+    ).all()
+    recent_iocs_rows = (
+        await db.scalars(
+            select(ThreatIndicator)
+            .where(ThreatIndicator.workspace_id == ws_id)
+            .order_by(ThreatIndicator.last_seen_at.desc())
+            .limit(5)
+        )
+    ).all()
 
     return DashboardOverviewResponse(
         workspace_id=ws_id,
@@ -143,17 +223,15 @@ async def get_dashboard_overview(
         posture_grade=posture_grade,  # type: ignore[arg-type]
         posture_factors=posture_factors,
         module_counts=DashboardModuleCounts(
-            url_scans=len(url_rows),
-            file_scans=len(file_rows),
-            email_scans=len(email_rows),
-            login_events=len(login_rows),
-            anomalous_logins=sum(1 for ev in login_rows if ev.is_anomalous),
-            total_iocs=len(ioc_rows),
-            confirmed_malicious_iocs=sum(1 for i in ioc_rows if i.is_confirmed_malicious),
-            open_incidents=sum(
-                1 for inc in incident_rows if inc.status in {"open", "investigating"}
-            ),
-            unread_notifications=len(unread_notifs),
+            url_scans=url_total,
+            file_scans=file_total,
+            email_scans=email_total,
+            login_events=login_total,
+            anomalous_logins=anomalous_logins,
+            total_iocs=total_iocs,
+            confirmed_malicious_iocs=confirmed_malicious_iocs,
+            open_incidents=open_incidents,
+            unread_notifications=unread_notifs_count,
         ),
         classification_totals=cls_counts,
         severity_distribution=sev_counts,
@@ -167,7 +245,7 @@ async def get_dashboard_overview(
                 risk_score=inc.risk_score,
                 created_at=ensure_utc(inc.created_at),
             )
-            for inc in incident_rows[:5]
+            for inc in recent_incidents_rows
         ],
         recent_iocs=[
             ThreatIndicatorItem(
@@ -185,7 +263,7 @@ async def get_dashboard_overview(
                 first_seen_at=ensure_utc(ind.first_seen_at),
                 last_seen_at=ensure_utc(ind.last_seen_at),
             )
-            for ind in ioc_rows[:5]
+            for ind in recent_iocs_rows
         ],
         ml_models=get_ml_models_telemetry(),
     )

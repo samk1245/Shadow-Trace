@@ -116,6 +116,7 @@ export const tokenStorage = {
 type SessionExpiredListener = () => void;
 let onSessionExpiredListener: SessionExpiredListener | null = null;
 let inflightRefresh: Promise<AuthResponse | null> | null = null;
+const inflightGetRequests = new Map<string, Promise<unknown>>();
 
 export function setSessionExpiredListener(listener: SessionExpiredListener | null): void {
   onSessionExpiredListener = listener;
@@ -245,7 +246,7 @@ async function refreshSessionTokens(): Promise<AuthResponse | null> {
   return inflightRefresh;
 }
 
-async function requestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
+async function executeRequestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { auth = false, retryOn401 = true } = options;
   let result = await performFetch<T>(path, options);
 
@@ -287,6 +288,26 @@ async function requestJson<T>(path: string, options: RequestOptions = {}): Promi
   }
 
   return result.payload as T;
+}
+
+async function requestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = options.method ?? "GET";
+  if (method !== "GET") {
+    return executeRequestJson<T>(path, options);
+  }
+
+  const workspaceKey = options.auth ? (tokenStorage.getWorkspaceId() ?? "anon") : "public";
+  const dedupeKey = `${workspaceKey}:${path}`;
+  const existing = inflightGetRequests.get(dedupeKey);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+
+  const pending = executeRequestJson<T>(path, options).finally(() => {
+    inflightGetRequests.delete(dedupeKey);
+  });
+  inflightGetRequests.set(dedupeKey, pending);
+  return pending;
 }
 
 async function requestBlob(path: string, retryOn401 = true): Promise<Blob> {
@@ -476,6 +497,24 @@ export const settingsApi = {
       auth: true,
     });
   },
+
+  exportAuditLogs: (
+    format: "csv" | "json",
+    params?: {
+      action?: string;
+      status?: "success" | "failure" | "denied" | "";
+    },
+  ) => {
+    const search = new URLSearchParams();
+    search.set("format", format);
+    if (params?.action?.trim()) {
+      search.set("action", params.action.trim());
+    }
+    if (params?.status) {
+      search.set("status", params.status);
+    }
+    return requestBlob(`/settings/audit-logs/export?${search.toString()}`);
+  },
 };
 
 export const urlAnalyzerApi = {
@@ -499,12 +538,24 @@ export const urlAnalyzerApi = {
     page?: number;
     pageSize?: number;
     classification?: ThreatClassification | "";
+    q?: string;
+    sortBy?: "created_at" | "risk_score";
+    sortDir?: "asc" | "desc";
   }) => {
     const search = new URLSearchParams();
     search.set("page", String(params?.page ?? 1));
     search.set("page_size", String(params?.pageSize ?? 10));
     if (params?.classification) {
       search.set("classification", params.classification);
+    }
+    if (params?.q?.trim()) {
+      search.set("q", params.q.trim());
+    }
+    if (params?.sortBy) {
+      search.set("sort_by", params.sortBy);
+    }
+    if (params?.sortDir) {
+      search.set("sort_dir", params.sortDir);
     }
     return requestJson<UrlAnalysisListResponse>(`/analyze/url/history?${search.toString()}`, {
       auth: true,
@@ -533,12 +584,24 @@ export const fileAnalyzerApi = {
     page?: number;
     pageSize?: number;
     classification?: ThreatClassification | "";
+    q?: string;
+    sortBy?: "created_at" | "risk_score" | "file_size_bytes";
+    sortDir?: "asc" | "desc";
   }) => {
     const search = new URLSearchParams();
     search.set("page", String(params?.page ?? 1));
     search.set("page_size", String(params?.pageSize ?? 8));
     if (params?.classification) {
       search.set("classification", params.classification);
+    }
+    if (params?.q?.trim()) {
+      search.set("q", params.q.trim());
+    }
+    if (params?.sortBy) {
+      search.set("sort_by", params.sortBy);
+    }
+    if (params?.sortDir) {
+      search.set("sort_dir", params.sortDir);
     }
     return requestJson<FileAnalysisListResponse>(`/analyze/file/history?${search.toString()}`, {
       auth: true,
@@ -575,12 +638,24 @@ export const emailAnalyzerApi = {
     page?: number;
     pageSize?: number;
     classification?: ThreatClassification | "";
+    q?: string;
+    sortBy?: "created_at" | "risk_score";
+    sortDir?: "asc" | "desc";
   }) => {
     const search = new URLSearchParams();
     search.set("page", String(params?.page ?? 1));
     search.set("page_size", String(params?.pageSize ?? 8));
     if (params?.classification) {
       search.set("classification", params.classification);
+    }
+    if (params?.q?.trim()) {
+      search.set("q", params.q.trim());
+    }
+    if (params?.sortBy) {
+      search.set("sort_by", params.sortBy);
+    }
+    if (params?.sortDir) {
+      search.set("sort_dir", params.sortDir);
     }
     return requestJson<EmailAnalysisListResponse>(`/analyze/email/history?${search.toString()}`, {
       auth: true,
@@ -879,6 +954,11 @@ export const notificationsApi = {
   markAllRead: () =>
     requestJson<{ message: string }>("/notifications/read-all", {
       method: "POST",
+      auth: true,
+    }),
+  dismiss: (notificationId: string) =>
+    requestJson<{ message: string }>(`/notifications/${notificationId}`, {
+      method: "DELETE",
       auth: true,
     }),
 };
