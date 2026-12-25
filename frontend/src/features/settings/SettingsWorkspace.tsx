@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from "framer-motion";
 import {
   CheckCircle2,
+  Download,
   KeyRound,
   Laptop,
   Lock,
@@ -17,6 +18,7 @@ import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, authApi, settingsApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { downloadBlobFile } from "../../lib/csv";
 import { useTheme } from "../../lib/theme";
 import type {
   AccountType,
@@ -94,6 +96,7 @@ export function SettingsWorkspace({
     "",
   );
   const [loadingAudit, setLoadingAudit] = useState(false);
+  const [exportingAudit, setExportingAudit] = useState(false);
 
   const isAdminOrOwner = activeRole === "owner" || activeRole === "admin";
   const isOwner = activeRole === "owner";
@@ -990,6 +993,58 @@ export function SettingsWorkspace({
                     <option value="failure">Failure</option>
                     <option value="denied">Denied</option>
                   </select>
+                  <button
+                    type="button"
+                    disabled={exportingAudit}
+                    onClick={async () => {
+                      setExportingAudit(true);
+                      try {
+                        const blob = await settingsApi.exportAuditLogs("csv", {
+                          action: auditActionFilter || undefined,
+                          status: auditStatusFilter || undefined,
+                        });
+                        downloadBlobFile(blob, "shadowtrace-audit-logs.csv");
+                      } catch (err) {
+                        setError(
+                          err instanceof ApiClientError
+                            ? err.message
+                            : "Failed to export audit logs.",
+                        );
+                      } finally {
+                        setExportingAudit(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/40 hover:text-emerald-300 disabled:opacity-50"
+                  >
+                    <Download className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Export CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportingAudit}
+                    onClick={async () => {
+                      setExportingAudit(true);
+                      try {
+                        const blob = await settingsApi.exportAuditLogs("json", {
+                          action: auditActionFilter || undefined,
+                          status: auditStatusFilter || undefined,
+                        });
+                        downloadBlobFile(blob, "shadowtrace-audit-logs.json");
+                      } catch (err) {
+                        setError(
+                          err instanceof ApiClientError
+                            ? err.message
+                            : "Failed to export audit logs.",
+                        );
+                      } finally {
+                        setExportingAudit(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/40 hover:text-cyan-300 disabled:opacity-50"
+                  >
+                    <Download className="h-3.5 w-3.5 text-cyan-400" />
+                    <span>Export JSON</span>
+                  </button>
                 </div>
               </div>
 

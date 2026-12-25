@@ -126,3 +126,97 @@ export function useEvidenceVault(workspaceId: string) {
     isBookmarked,
   };
 }
+
+const SEARCH_HISTORY_EVENT = "shadowtrace-search-history-updated";
+
+function searchHistoryKey(workspaceId: string): string {
+  return `shadowtrace.search_history.${workspaceId}`;
+}
+
+function readSearchHistory(workspaceId: string): string[] {
+  if (typeof window === "undefined" || !workspaceId) {
+    return [];
+  }
+  try {
+    const raw = window.localStorage?.getItem(searchHistoryKey(workspaceId));
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSearchHistory(workspaceId: string, entries: string[]): void {
+  if (typeof window === "undefined" || !workspaceId) {
+    return;
+  }
+  try {
+    window.localStorage?.setItem(searchHistoryKey(workspaceId), JSON.stringify(entries));
+    window.dispatchEvent(new CustomEvent(SEARCH_HISTORY_EVENT, { detail: { workspaceId } }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function useSearchHistory(workspaceId: string) {
+  const [history, setHistory] = useState<string[]>(() => readSearchHistory(workspaceId));
+
+  useEffect(() => {
+    setHistory(readSearchHistory(workspaceId));
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const handleSync = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ workspaceId?: string }>).detail;
+      if (!detail?.workspaceId || detail.workspaceId === workspaceId) {
+        setHistory(readSearchHistory(workspaceId));
+      }
+    };
+    window.addEventListener(SEARCH_HISTORY_EVENT, handleSync);
+    return () => window.removeEventListener(SEARCH_HISTORY_EVENT, handleSync);
+  }, [workspaceId]);
+
+  const recordSearch = useCallback(
+    (query: string) => {
+      const cleaned = query.trim();
+      if (cleaned.length < 2) {
+        return;
+      }
+      const next = [
+        cleaned,
+        ...readSearchHistory(workspaceId).filter(
+          (item) => item.toLowerCase() !== cleaned.toLowerCase(),
+        ),
+      ].slice(0, 10);
+      writeSearchHistory(workspaceId, next);
+      setHistory(next);
+    },
+    [workspaceId],
+  );
+
+  const removeSearch = useCallback(
+    (query: string) => {
+      const next = readSearchHistory(workspaceId).filter((item) => item !== query);
+      writeSearchHistory(workspaceId, next);
+      setHistory(next);
+    },
+    [workspaceId],
+  );
+
+  const clearHistory = useCallback(() => {
+    writeSearchHistory(workspaceId, []);
+    setHistory([]);
+  }, [workspaceId]);
+
+  return {
+    history,
+    recordSearch,
+    removeSearch,
+    clearHistory,
+  };
+}

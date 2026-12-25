@@ -10,6 +10,7 @@ import {
   Globe,
   MailWarning,
   Radar,
+  RefreshCw,
   Search,
   ShieldAlert,
 } from "lucide-react";
@@ -96,6 +97,7 @@ export function InvestigationTimeline({
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState<VaultEntityType | "">("");
   const [verdictFilter, setVerdictFilter] = useState<"" | "high_risk" | "medium_risk" | "low_risk">("");
+  const [dateRange, setDateRange] = useState<"all" | "24h" | "7d" | "30d">("all");
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [visibleCount, setVisibleCount] = useState(25);
   const [query, setQuery] = useState("");
@@ -210,10 +212,22 @@ export function InvestigationTimeline({
     const q = query.trim().toLowerCase();
     const highRiskSet = new Set(["malicious", "critical", "high", "anomalous"]);
     const medRiskSet = new Set(["suspicious", "medium"]);
+    const nowMs = Date.now();
+    const rangeMsMap: Record<"24h" | "7d" | "30d", number> = {
+      "24h": 24 * 60 * 60 * 1000,
+      "7d": 7 * 24 * 60 * 60 * 1000,
+      "30d": 30 * 24 * 60 * 60 * 1000,
+    };
 
     const list = entries.filter((entry) => {
       if (filterType && entry.entityType !== filterType) {
         return false;
+      }
+      if (dateRange !== "all") {
+        const ts = new Date(entry.timestamp).getTime();
+        if (Number.isFinite(ts) && nowMs - ts > rangeMsMap[dateRange]) {
+          return false;
+        }
       }
       if (verdictFilter) {
         const v = entry.severityOrVerdict.toLowerCase();
@@ -241,7 +255,7 @@ export function InvestigationTimeline({
       const diff = new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
       return sortOrder === "desc" ? diff : -diff;
     });
-  }, [entries, filterType, query, sortOrder, verdictFilter]);
+  }, [dateRange, entries, filterType, query, sortOrder, verdictFilter]);
 
   function handleExportCsv() {
     downloadCsvFile(
@@ -320,6 +334,32 @@ export function InvestigationTimeline({
             <option value="medium_risk">Suspicious / Medium</option>
             <option value="low_risk">Benign / Low</option>
           </select>
+
+          <select
+            aria-label="Filter timeline date range"
+            value={dateRange}
+            onChange={(e) => {
+              setDateRange(e.target.value as "all" | "24h" | "7d" | "30d");
+              setVisibleCount(25);
+            }}
+            className="rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+          >
+            <option value="all">All Time</option>
+            <option value="24h">Last 24h</option>
+            <option value="7d">Last 7d</option>
+            <option value="30d">Last 30d</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => void loadTimeline()}
+            disabled={loading}
+            aria-label="Refresh timeline"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200 transition hover:border-cyan-400/40 disabled:opacity-50"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5 text-cyan-400", loading && "animate-spin")} />
+            <span>Refresh</span>
+          </button>
 
           <button
             type="button"

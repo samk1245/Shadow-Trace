@@ -4,17 +4,19 @@ import {
   Bell,
   BookmarkCheck,
   CheckCheck,
+  Clock,
   Command,
   LogOut,
   Menu,
   Radar,
   RefreshCw,
   Search,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { notificationsApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
-import { useEvidenceVault } from "../../lib/investigationStore";
+import { useEvidenceVault, useSearchHistory } from "../../lib/investigationStore";
 import type { RoleName, WorkspaceMembershipSummary, WorkspaceSummary } from "../../types/auth";
 import type { NotificationItem } from "../../types/intelligence";
 import { NAV_SECTIONS, type NavSectionDefinition, type NavSectionId } from "../../types/navigation";
@@ -62,6 +64,11 @@ export function Topbar({
   const [notifFilter, setNotifFilter] = useState<"all" | "unread" | "high">("all");
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const { items: vaultItems } = useEvidenceVault(activeWorkspace.id);
+  const {
+    history: searchHistory,
+    recordSearch,
+    clearHistory: clearSearchHistory,
+  } = useSearchHistory(activeWorkspace.id);
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -140,6 +147,15 @@ export function Topbar({
     }
   }
 
+  async function handleDismissNotification(id: string) {
+    try {
+      await notificationsApi.dismiss(id);
+      await loadNotifications();
+    } catch {
+      // Ignore
+    }
+  }
+
   const filteredNotifications = useMemo(() => {
     return notifications.filter((n) => {
       if (notifFilter === "unread" && n.is_read) {
@@ -178,10 +194,21 @@ export function Topbar({
       return;
     }
     if (onPivotLookup && trimmed.length >= 2) {
+      recordSearch(trimmed);
       onPivotLookup(trimmed);
       setCommandOpen(false);
       setCommandQuery("");
     }
+  }
+
+  function handleSelectHistoryItem(item: string) {
+    if (!onPivotLookup) {
+      return;
+    }
+    recordSearch(item);
+    onPivotLookup(item);
+    setCommandOpen(false);
+    setCommandQuery("");
   }
 
   return (
@@ -380,6 +407,14 @@ export function Topbar({
                                   Mark read
                                 </button>
                               ) : null}
+                              <button
+                                type="button"
+                                aria-label={`Dismiss ${n.title}`}
+                                onClick={() => void handleDismissNotification(n.id)}
+                                className="rounded p-0.5 text-slate-500 transition hover:text-rose-300"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
                             </div>
                           </div>
                           <p className="mt-1 font-medium text-slate-100">{n.title}</p>
@@ -474,6 +509,36 @@ export function Topbar({
               </span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
+          ) : null}
+
+          {onPivotLookup && searchHistory.length > 0 ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <Clock className="h-3 w-3 text-cyan-400" />
+                  <span>Recent Threat Pivots</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={clearSearchHistory}
+                  className="text-[10px] text-slate-500 transition hover:text-slate-300"
+                >
+                  Clear history
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {searchHistory.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => handleSelectHistoryItem(item)}
+                    className="rounded-md border border-slate-800 bg-[#0b1018] px-2 py-1 font-mono text-[11px] text-slate-300 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
           ) : null}
 
           <div className="max-h-64 space-y-1 overflow-y-auto">
