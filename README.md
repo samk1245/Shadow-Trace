@@ -15,7 +15,39 @@ ShadowTrace helps individuals and small businesses safely investigate suspicious
 - **Phases 7–8 (Threat Intel Dashboard, AI Assistant & PDF Reports):** Live Security Posture Score, automatic & background-worker cross-module Threat Correlation Engine, IOC CRUD + auto-classified bulk import + cross-module pivot lookup + formula-safe CSV/JSON export, Recharts trends & interactive 3D/2D topology graph, grounded AI Security Assistant (`workspace`, `url`, `file`, `email`, `login`, and `incident` contexts via server-side LLM + deterministic offline fallback), Notification Center, incident IOC linking, and ReportLab PDF incident & executive workspace posture briefs.
 - **Phases 9–10 (Hardening, Verification & Deployment):** Comprehensive pytest & Vitest integration suites covering SSRF, upload limits, rate limiting, CSV neutralization, RBAC, and tenant isolation; non-root backend Docker container and complete API/security documentation.
 - **Refinement Pass (Theme System, Profile Management & Resilience):** Persistent dark/light theme switcher (`ThemeProvider` + `ThemeToggle` across Topbar, AuthScreen, and Settings), restrained matte surface system, `ErrorBoundary` recovery wrappers on every lazy-loaded workspace, reusable `ConfirmDialog`, mobile drawer workspace switcher, and audit-logged operator profile editing (`PATCH /api/auth/me`).
-- **Analytics, Live Telemetry & Triage Upgrade:** Configurable `7D` / `14D` / `30D` activity trend windows (`GET /api/dashboard/overview?days=...`), 30-second live telemetry sync and 20-second background notification polling with severity filtering, classification verdict distribution & quick-triage launchpad, semantic severity/confidence sorting & source filtering on IOCs (`GET /api/threats`), incident text search & risk sorting (`GET /api/incidents`), and formula-safe CSV/JSON exports on the Investigation Timeline and Incident Reports workspaces.
+- **Analytics, Live Telemetry & Triage Upgrade:** Configurable `7D` / `14D` / `30D` activity trend windows (`GET /api/dashboard/overview?days=...`), 30-second live telemetry sync and 20-second background notification polling with severity filtering and dismissal (`DELETE /api/notifications/{id}`), classification verdict distribution & quick-triage launchpad, semantic severity/confidence sorting & source filtering on IOCs (`GET /api/threats`), incident text search & risk sorting (`GET /api/incidents`), search/sorting across URL/File/Email scan histories (`q`, `sort_by`, `sort_dir`), SQL-aggregated dashboard telemetry, in-flight GET request deduplication, Command Palette recent threat pivot history, and formula-safe CSV/JSON exports on the Investigation Timeline, Incident Reports, and Security Audit Ledger (`GET /api/settings/audit-logs/export`).
+
+## System Architecture
+
+```mermaid
+flowchart LR
+  UI["React 18 + Vite + Tailwind v4<br/>(Recharts, Three.js, Framer Motion)"] -->|"REST + JWT + X-Workspace-ID<br/>(GET Deduplication)"| API["FastAPI Gateway<br/>(RBAC, Rate Limiting, Security Headers)"]
+  API -->|"Async SQLAlchemy 2.x"| DB[("PostgreSQL / SQLite")]
+  API -->|"Caching & Rate Limits"| Cache[("Redis / In-Memory")]
+  API -->|"Inference"| ML["XGBoost (URL) &<br/>Isolation Forest (Login)"]
+  API -->|"Safe Inspection"| Net["SSRF-Guarded Inspector<br/>& RDAP / Threat Intel"]
+  API -->|"Exports"| PDF["ReportLab PDF &<br/>Formula-Safe CSV/JSON"]
+```
+
+## Project Structure
+
+- `backend/` — FastAPI application, SQLAlchemy 2.x models, Alembic migrations, ML inference, SSRF-safe analyzers, correlation engine, ReportLab PDF generator, and `pytest` suite.
+- `frontend/` — React 18 + TypeScript + Vite SPA with lazy-loaded workspaces, Recharts analytics, Three.js threat topology graph, dark/light theme system, Evidence Vault, and `vitest` suite.
+- `ml/` — Training pipelines (`ml/url/train.py`, `ml/login/train.py`) and serialized model artifacts.
+- `datasets/` — Benchmark URLs, sample `.eml` messages, and login CSVs for testing and training.
+- `docs/` — Architecture, database schema, API reference, roadmap, and security hardening guides.
+
+## Key Environment Variables
+
+| Variable | Description | Default / Requirement |
+| :--- | :--- | :--- |
+| `APP_ENV` | Runtime environment (`development`, `test`, `staging`, `production`) | `development` |
+| `DATABASE_URL` | Async SQLAlchemy connection string | `sqlite+aiosqlite:///./shadowtrace_dev.db` |
+| `JWT_SECRET_KEY` | Cryptographic secret (>=32 chars required in staging/prod) | Dev placeholder |
+| `REDIS_URL` | Optional Redis URL for caching & distributed rate limits | `None` (in-memory fallback) |
+| `VIRUSTOTAL_API_KEY` | Optional VirusTotal v3 API key for enrichment | `None` |
+| `URLHAUS_AUTH_KEY` | Optional URLhaus API key for threat lookups | `None` |
+| `LLM_API_KEY` | Optional OpenAI-compatible key for AI Security Assistant | `None` (deterministic fallback) |
 
 ## Architecture & Documentation
 
