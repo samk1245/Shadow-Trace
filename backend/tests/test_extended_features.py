@@ -348,3 +348,63 @@ def test_dashboard_window_and_sorting_apis(client: TestClient) -> None:
     inc_sorted = client.get("/api/incidents?sort_by=risk_score&sort_dir=desc", headers=headers)
     assert inc_sorted.status_code == 200
     assert inc_sorted.json()["items"][0]["risk_score"] == 94
+
+
+def test_analysis_history_search_sort_and_notification_dismiss(client: TestClient) -> None:
+    owner = _register(client, "history-owner@sec.io", "HistoryOwner")
+    headers = {"Authorization": f"Bearer {owner['tokens']['access_token']}"}
+
+    # Create two URL scans with different risk profiles
+    safe_url = client.post(
+        "/api/analyze/url",
+        headers=headers,
+        json={"url": "https://docs.python.org/3/", "inspect_network": False},
+    )
+    risky_url = client.post(
+        "/api/analyze/url",
+        headers=headers,
+        json={
+            "url": "http://198.51.100.77/secure-login/verify-password",
+            "inspect_network": False,
+        },
+    )
+    assert safe_url.status_code == 200
+    assert risky_url.status_code == 200
+
+    # Search by query substring
+    search_resp = client.get("/api/analyze/url/history?q=python.org", headers=headers)
+    assert search_resp.status_code == 200
+    assert len(search_resp.json()["items"]) == 1
+    assert search_resp.json()["items"][0]["registered_domain"] == "python.org"
+
+    # Sort by risk_score descending
+    sorted_resp = client.get(
+        "/api/analyze/url/history?sort_by=risk_score&sort_dir=desc", headers=headers
+    )
+    assert sorted_resp.status_code == 200
+    items = sorted_resp.json()["items"]
+    assert len(items) == 2
+    assert items[0]["risk_score"] >= items[1]["risk_score"]
+
+    # Create a file scan and search by filename
+    file_resp = client.post(
+        "/api/analyze/file",
+        headers=headers,
+        files={"file": ("quarterly-audit.txt", b"clean diagnostic text", "text/plain")},
+    )
+    assert file_resp.status_code == 200
+    file_hist = client.get("/api/analyze/file/history?q=quarterly-audit", headers=headers)
+    assert file_hist.status_code == 200
+    assert len(file_hist.json()["items"]) == 1
+
+    # Trigger correlation to generate a notification, then dismiss it
+    client.post("/api/threats/correlate", headers=headers)
+    notifs = client.get("/api/notifications", headers=headers)
+    assert notifs.status_code == 200
+    if notifs.json()["items"]:
+        notif_id = notifs.json()["items"][0]["id"]
+        dismiss_resp = client.delete(f"/api/notifications/{notif_id}", headers=headers)
+        assert dismiss_resp.status_code == 200
+        assert (
+            client.delete(f"/api/notifications/{notif_id}", headers=headers).status_code == 404
+        )

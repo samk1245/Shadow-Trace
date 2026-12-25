@@ -75,6 +75,12 @@ describe("ShadowTrace Interactive UI Primitives", () => {
 
     await user.click(screen.getByRole("button", { name: /Pivot.*evil-domain\.tk/i }));
     expect(onPivotLookup).toHaveBeenCalledWith("evil-domain.tk");
+
+    // Re-open command palette and verify recent search history chip is persisted and clickable
+    await user.click(screen.getByRole("button", { name: /Quick command and IOC search/i }));
+    const historyChip = await screen.findByRole("button", { name: "evil-domain.tk" });
+    await user.click(historyChip);
+    expect(onPivotLookup).toHaveBeenCalledTimes(2);
   });
 
   it("surfaces 422 field validation details and formats AI assistant markdown cleanly", async () => {

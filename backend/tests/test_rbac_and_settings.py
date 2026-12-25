@@ -194,3 +194,37 @@ def test_settings_never_exposes_raw_api_secrets(client: TestClient) -> None:
         "redis_configured",
     }
     assert all(isinstance(v, bool) for v in integrations.values())
+
+
+def test_audit_log_export_rbac_and_formats(client: TestClient) -> None:
+    owner = _register_user(client, "audit-owner@acme.sec", "Audit Owner", "Audit Export WS")
+    analyst = _register_user(client, "audit-analyst@acme.sec", "Audit Analyst", "Analyst WS")
+    owner_headers = {"Authorization": f"Bearer {owner['tokens']['access_token']}"}
+    ws_id = owner["active_workspace"]["id"]
+
+    add_resp = client.post(
+        "/api/settings/members",
+        headers=owner_headers,
+        json={"email": "audit-analyst@acme.sec", "role": "analyst"},
+    )
+    assert add_resp.status_code == 201
+
+    analyst_headers = {
+        "Authorization": f"Bearer {analyst['tokens']['access_token']}",
+        "X-Workspace-ID": ws_id,
+    }
+    assert (
+        client.get("/api/settings/audit-logs/export?format=csv", headers=analyst_headers).status_code
+        == 403
+    )
+
+    csv_resp = client.get("/api/settings/audit-logs/export?format=csv", headers=owner_headers)
+    assert csv_resp.status_code == 200
+    assert "text/csv" in csv_resp.headers["content-type"]
+    assert "timestamp,actor_email,action,resource_type" in csv_resp.text
+
+    json_resp = client.get("/api/settings/audit-logs/export?format=json", headers=owner_headers)
+    assert json_resp.status_code == 200
+    events = json_resp.json()
+    assert isinstance(events, list)
+    assert any(item["action"] == "audit_log.exported" for item in events)
