@@ -1,11 +1,14 @@
 """Workspace settings, RBAC member management, and audit log endpoints."""
 
+import csv
+import io
+import json
 import math
 import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +21,7 @@ from app.core.exceptions import (
     ResourceNotFoundError,
 )
 from app.core.rbac import ROLE_CAPABILITIES, ROLE_HIERARCHY
+from app.core.security import sanitize_csv_cell
 from app.models.auth import User, UserSession, WorkspaceMember
 from app.models.governance import AuditLog
 from app.schemas.auth import MessageResponse, WorkspaceSummary
@@ -483,4 +487,103 @@ async def get_audit_logs(
             total_items=total_items,
             total_pages=total_pages,
         ),
+    )
+
+
+@router.get(
+    "/audit-logs/export",
+    summary="Export workspace security audit logs as formula-safe CSV or JSON (owner/admin only)",
+)
+async def export_audit_logs(
+    request: Request,
+    format: Literal["csv", "json"] = Query(default="csv"),
+    action: str | None = Query(default=None, max_length=100),
+    event_status: Literal["success", "failure", "denied"] | None = Query(
+        default=None, alias="status"
+    ),
+    auth: AuthContext = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Export filtered workspace audit logs with spreadsheet formula neutralization."""
+    filters = [AuditLog.workspace_id == auth.workspace.id]
+    if action and action.strip():
+        filters.append(AuditLog.action.ilike(f"%{action.strip()}%"))
+    if event_status is not None:
+        filters.append(AuditLog.status == event_status)
+
+    rows = (
+        await db.execute(
+            select(AuditLog, User.email)
+            .outerjoin(User, AuditLog.actor_user_id == User.id)
+            .where(*filters)
+            .order_by(AuditLog.created_at.desc())
+            .limit(5000)
+        )
+    ).all()
+
+    await record_audit_event(
+        db,
+        action="audit_log.exported",
+        resource_type="audit_log",
+        workspace_id=auth.workspace.id,
+        actor_user_id=auth.user.id,
+        status="success",
+        request=request,
+        details={"format": format, "count": len(rows)},
+    )
+    await db.commit()
+
+    if format == "json":
+        payload = [
+            {
+                "id": str(log.id),
+                "created_at": ensure_utc(log.created_at).isoformat(),
+                "actor_email": actor_email or "system",
+                "action": log.action,
+                "resource_type": log.resource_type,
+                "resource_id": log.resource_id,
+                "status": log.status,
+                "ip_address": log.ip_address,
+                "details": log.details or {},
+            }
+            for log, actor_email in rows
+        ]
+        return Response(
+            content=json.dumps(payload, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="shadowtrace-audit-logs.json"'},
+        )
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "timestamp",
+            "actor_email",
+            "action",
+            "resource_type",
+            "resource_id",
+            "status",
+            "ip_address",
+            "details",
+        ]
+    )
+    for log, actor_email in rows:
+        writer.writerow(
+            [
+                sanitize_csv_cell(ensure_utc(log.created_at).isoformat()),
+                sanitize_csv_cell(actor_email or "system"),
+                sanitize_csv_cell(log.action),
+                sanitize_csv_cell(log.resource_type),
+                sanitize_csv_cell(log.resource_id or ""),
+                sanitize_csv_cell(log.status),
+                sanitize_csv_cell(log.ip_address or ""),
+                sanitize_csv_cell(json.dumps(log.details or {})),
+            ]
+        )
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="shadowtrace-audit-logs.csv"'},
     )

@@ -128,3 +128,29 @@ async def mark_all_notifications_read(
     )
     await db.commit()
     return MessageResponse(message="All notifications marked as read.")
+
+
+@router.delete(
+    "/{notification_id}",
+    response_model=MessageResponse,
+    summary="Dismiss a notification for the signed-in user",
+)
+async def dismiss_notification(
+    notification_id: uuid.UUID,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Delete one notification belonging to the active user and workspace."""
+    notif = await db.scalar(
+        select(Notification).where(
+            Notification.id == notification_id,
+            Notification.workspace_id == auth.workspace.id,
+            Notification.user_id == auth.user.id,
+        )
+    )
+    if notif is None:
+        raise ResourceNotFoundError("Notification not found.")
+
+    await db.delete(notif)
+    await db.commit()
+    return MessageResponse(message="Notification dismissed.")

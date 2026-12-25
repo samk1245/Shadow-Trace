@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_current_auth, get_db, require_role
 from app.core.exceptions import BadRequestError, ResourceNotFoundError
+from app.core.security import sanitize_csv_cell as _sanitize_csv_cell
 from app.models.analyses import EmailAnalysis, FileAnalysis, LoginEvent, UrlAnalysis
 from app.models.intelligence import IncidentIndicatorLink, SecurityIncident, ThreatIndicator
 from app.schemas.auth import MessageResponse
@@ -56,14 +57,6 @@ def _ioc_to_schema(ind: ThreatIndicator) -> ThreatIndicatorItem:
         first_seen_at=ensure_utc(ind.first_seen_at),
         last_seen_at=ensure_utc(ind.last_seen_at),
     )
-
-
-def _sanitize_csv_cell(value: object) -> str:
-    """Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) on CSV export."""
-    text = "" if value is None else str(value)
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return f"'{text}"
-    return text
 
 
 def _build_ioc_filters(

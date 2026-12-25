@@ -5,7 +5,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthContext, get_app_settings, get_current_auth, get_db, require_role
@@ -160,6 +160,9 @@ async def list_url_history(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=15, ge=1, le=100),
     classification: Literal["benign", "suspicious", "malicious"] | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=256),
+    sort_by: Literal["created_at", "risk_score"] = Query(default="created_at"),
+    sort_dir: Literal["asc", "desc"] = Query(default="desc"),
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> UrlAnalysisListResponse:
@@ -167,16 +170,28 @@ async def list_url_history(
     filters = [UrlAnalysis.workspace_id == auth.workspace.id]
     if classification is not None:
         filters.append(UrlAnalysis.classification == classification)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                UrlAnalysis.normalized_url.ilike(needle),
+                UrlAnalysis.submitted_url.ilike(needle),
+                UrlAnalysis.registered_domain.ilike(needle),
+            )
+        )
 
     total_items = int((await db.scalar(select(func.count(UrlAnalysis.id)).where(*filters))) or 0)
     total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
     offset = (page - 1) * page_size
 
+    sort_col = UrlAnalysis.risk_score if sort_by == "risk_score" else UrlAnalysis.created_at
+    order_clause = sort_col.asc() if sort_dir == "asc" else sort_col.desc()
+
     rows = (
         await db.scalars(
             select(UrlAnalysis)
             .where(*filters)
-            .order_by(UrlAnalysis.created_at.desc())
+            .order_by(order_clause, UrlAnalysis.created_at.desc())
             .offset(offset)
             .limit(page_size)
         )
@@ -271,6 +286,9 @@ async def list_file_history(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=15, ge=1, le=100),
     classification: Literal["benign", "suspicious", "malicious"] | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=256),
+    sort_by: Literal["created_at", "risk_score", "file_size_bytes"] = Query(default="created_at"),
+    sort_dir: Literal["asc", "desc"] = Query(default="desc"),
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> FileAnalysisListResponse:
@@ -278,16 +296,33 @@ async def list_file_history(
     filters = [FileAnalysis.workspace_id == auth.workspace.id]
     if classification is not None:
         filters.append(FileAnalysis.classification == classification)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                FileAnalysis.sanitized_filename.ilike(needle),
+                FileAnalysis.sha256_hash.ilike(needle),
+                FileAnalysis.magic_type.ilike(needle),
+            )
+        )
 
     total_items = int((await db.scalar(select(func.count(FileAnalysis.id)).where(*filters))) or 0)
     total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
     offset = (page - 1) * page_size
 
+    sort_col_map = {
+        "created_at": FileAnalysis.created_at,
+        "risk_score": FileAnalysis.risk_score,
+        "file_size_bytes": FileAnalysis.file_size_bytes,
+    }
+    sort_col = sort_col_map[sort_by]
+    order_clause = sort_col.asc() if sort_dir == "asc" else sort_col.desc()
+
     rows = (
         await db.scalars(
             select(FileAnalysis)
             .where(*filters)
-            .order_by(FileAnalysis.created_at.desc())
+            .order_by(order_clause, FileAnalysis.created_at.desc())
             .offset(offset)
             .limit(page_size)
         )
@@ -399,6 +434,9 @@ async def list_email_history(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=15, ge=1, le=100),
     classification: Literal["benign", "suspicious", "malicious"] | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=256),
+    sort_by: Literal["created_at", "risk_score"] = Query(default="created_at"),
+    sort_dir: Literal["asc", "desc"] = Query(default="desc"),
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> EmailAnalysisListResponse:
@@ -406,16 +444,28 @@ async def list_email_history(
     filters = [EmailAnalysis.workspace_id == auth.workspace.id]
     if classification is not None:
         filters.append(EmailAnalysis.classification == classification)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                EmailAnalysis.subject.ilike(needle),
+                EmailAnalysis.sender_email.ilike(needle),
+                EmailAnalysis.sender_domain.ilike(needle),
+            )
+        )
 
     total_items = int((await db.scalar(select(func.count(EmailAnalysis.id)).where(*filters))) or 0)
     total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
     offset = (page - 1) * page_size
 
+    sort_col = EmailAnalysis.risk_score if sort_by == "risk_score" else EmailAnalysis.created_at
+    order_clause = sort_col.asc() if sort_dir == "asc" else sort_col.desc()
+
     rows = (
         await db.scalars(
             select(EmailAnalysis)
             .where(*filters)
-            .order_by(EmailAnalysis.created_at.desc())
+            .order_by(order_clause, EmailAnalysis.created_at.desc())
             .offset(offset)
             .limit(page_size)
         )
