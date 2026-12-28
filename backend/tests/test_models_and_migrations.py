@@ -12,6 +12,7 @@ from app.db.base import Base
 EXPECTED_TABLES = {
     "workspaces",
     "users",
+    "user_preferences",
     "workspace_members",
     "user_sessions",
     "url_analyses",
@@ -23,6 +24,8 @@ EXPECTED_TABLES = {
     "incident_indicator_links",
     "notifications",
     "audit_logs",
+    "search_history",
+    "recent_record_accesses",
 }
 
 

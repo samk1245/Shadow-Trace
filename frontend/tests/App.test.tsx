@@ -125,10 +125,12 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
       );
     }
 
-    if (url.endsWith("/dashboard/overview")) {
+    if (url.includes("/dashboard/overview")) {
       return new Response(
         JSON.stringify({
           workspace_id: authPayload.active_workspace.id,
+          window_start: "2026-11-22",
+          window_end: "2026-12-05",
           posture_score: 88,
           posture_grade: "Strong",
           posture_factors: ["-12 pts: 1 open high-severity incident"],
@@ -148,6 +150,32 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
           activity_trend: [
             { date: "2026-12-05", url: 2, file: 1, email: 1, login_anomalies: 8 },
           ],
+          event_distribution: [
+            { category: "url", label: "URL Scans", count: 2 },
+            { category: "file", label: "File Scans", count: 1 },
+            { category: "email", label: "Email Scans", count: 1 },
+            { category: "login_anomalies", label: "Login Anomalies", count: 8 },
+            { category: "ioc", label: "Active IOCs", count: 4 },
+            { category: "incident", label: "Incidents", count: 1 },
+          ],
+          engagement_metrics: {
+            total_scans_in_window: 4,
+            previous_window_scans: 2,
+            activity_delta_pct: 100.0,
+            active_operators_in_window: 1,
+            total_workspace_members: 2,
+            avg_risk_score: 54.5,
+            flagged_verdict_rate_pct: 50.0,
+            resolution_rate_pct: 50.0,
+            scans_per_operator: [
+              {
+                user_id: authPayload.user.id,
+                full_name: authPayload.user.full_name,
+                email: authPayload.user.email,
+                scan_count: 4,
+              },
+            ],
+          },
           recent_incidents: [],
           recent_iocs: [],
           ml_models: {
@@ -161,6 +189,160 @@ function mockBackendFetch(options?: { failSystem?: boolean; role?: "owner" | "an
               metrics: { model_version: "login-iforest-v1.0.0" },
             },
           },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/system/health-metrics")) {
+      return new Response(
+        JSON.stringify({
+          status: "healthy",
+          environment: "test",
+          version: "0.1.0",
+          database: { status: "healthy", driver: "sqlite+aiosqlite", latency_ms: 1.4, detail: null },
+          redis: { status: "not_configured", detail: "In-memory fallback" },
+          ml_models: {},
+          worker: { enabled: false, running: false, sweeps_completed: 0, last_error: null },
+          telemetry: {
+            started_at: "2026-12-05T10:00:00Z",
+            uptime_seconds: 3665,
+            total_requests: 142,
+            status_breakdown: { "2xx": 139, "3xx": 0, "4xx": 3, "5xx": 0 },
+            error_rate_pct: 2.11,
+            server_error_rate_pct: 0,
+            latency_ms: { avg: 14.2, p50: 9.8, p95: 38.5, sample_count: 142 },
+            recent_errors_accessible: role === "owner",
+            recent_errors:
+              role === "owner"
+                ? [
+                    {
+                      timestamp: "2026-12-05T11:55:00Z",
+                      request_id: "req-test-404",
+                      method: "GET",
+                      path: "/api/incidents/missing",
+                      status_code: 404,
+                      latency_ms: 4.2,
+                    },
+                  ]
+                : [],
+          },
+          timestamp: "2026-12-05T12:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/auth/preferences")) {
+      return new Response(
+        JSON.stringify({
+          job_title: "Lead Security Analyst",
+          timezone: "UTC",
+          theme: "dark",
+          default_dashboard_days: 14,
+          live_telemetry_enabled: true,
+          notify_min_severity: "info",
+          compact_tables: false,
+          dashboard_widgets: [
+            { id: "kpi_strip", label: "Security Telemetry KPIs", enabled: true },
+            { id: "activity_trends", label: "Activity Trends & Severity", enabled: true },
+            {
+              id: "engagement_distribution",
+              label: "Engagement & Event Distribution",
+              enabled: true,
+            },
+            { id: "verdict_launchpad", label: "Verdict Breakdown & Quick Triage", enabled: true },
+            { id: "recent_activity", label: "Recent Incidents & IOCs", enabled: true },
+            { id: "recent_records", label: "Recently Accessed Records", enabled: true },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/activity/recent-records")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: "rec-1",
+              entity_type: "incident",
+              entity_id: "88888888-8888-8888-8888-888888888888",
+              title: "Cross-Module Phishing Infrastructure: verify-account.tk",
+              subtitle: "Status open · Risk 82/100",
+              verdict_or_severity: "high",
+              accessed_at: "2026-12-05T12:00:00Z",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/activity?")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: "incident:88888888-8888-8888-8888-888888888888",
+              entity_type: "incident",
+              entity_id: "88888888-8888-8888-8888-888888888888",
+              title: "Cross-Module Phishing Infrastructure: verify-account.tk",
+              detail: "Status open · Risk 82/100 · 2 linked IOC(s)",
+              verdict_or_severity: "high",
+              risk_level: "high",
+              actor_email: "olivia@acme.sec",
+              timestamp: "2026-12-05T12:00:00Z",
+            },
+          ],
+          counts_by_category: {
+            url: 0,
+            file: 0,
+            email: 0,
+            login: 0,
+            ioc: 0,
+            incident: 1,
+            audit: 0,
+          },
+          pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/search/history")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: "sh-1",
+              query: "verify-account.tk",
+              scope: "global",
+              result_count: 2,
+              created_at: "2026-12-05T12:00:00Z",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.includes("/search?")) {
+      return new Response(
+        JSON.stringify({
+          query: "verify-account",
+          total_matches: 1,
+          matches_by_module: { ioc: 1, incident: 0, url: 0, file: 0, email: 0, login: 0 },
+          matches: [
+            {
+              module: "ioc",
+              record_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+              title: "[DOMAIN] verify-account.tk",
+              subtitle: "phishing_infrastructure · source=static_heuristic",
+              verdict_or_severity: "critical",
+              timestamp: "2026-12-05T12:00:00Z",
+            },
+          ],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
@@ -1039,5 +1221,45 @@ describe("ShadowTrace Full Platform Integration UI", () => {
     const noteBox = await screen.findByPlaceholderText(/Record analyst observations/i);
     await user.type(noteBox, "Confirmed phishing redirect cluster");
     expect(noteBox).toHaveValue("Confirmed phishing redirect cluster");
+  });
+
+  it("supports customizable dashboard widgets, system health telemetry, global search, and confirmation dialogs", async () => {
+    mockBackendFetch({ role: "owner" });
+    tokenStorage.setSession(
+      "access.jwt.token",
+      "refresh.jwt.token",
+      SAMPLE_AUTH_RESPONSE.active_workspace.id,
+    );
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText("Platform Foundation & Runtime Telemetry");
+
+    // Engagement & Event Distribution widgets render real metrics
+    expect(await screen.findByText("Operator Engagement & Resolution Metrics")).toBeInTheDocument();
+    expect(screen.getByText("Event Distribution by Pipeline")).toBeInTheDocument();
+    expect(screen.getByText("Recently Accessed Records")).toBeInTheDocument();
+
+    // Customize dashboard widgets toggle
+    await user.click(screen.getByRole("button", { name: /Customize Widgets/i }));
+    expect(await screen.findByText("Dashboard Widget Layout")).toBeInTheDocument();
+
+    // System Health & Diagnostics tab shows live p95 latency and sanitized API errors for owner
+    await user.click(screen.getByRole("tab", { name: /System & Architecture/i }));
+    expect(await screen.findByText(/38\.5ms p95/i)).toBeInTheDocument();
+    expect(await screen.findByText(/GET \/api\/incidents\/missing/i)).toBeInTheDocument();
+
+    // Global Search inside Command Palette surfaces live workspace matches
+    await user.click(screen.getByRole("button", { name: /Quick command and IOC search/i }));
+    const searchInput = await screen.findByPlaceholderText(/Type a module name or an IOC/i);
+    await user.type(searchInput, "verify-account");
+    expect(await screen.findByText(/\[DOMAIN\] verify-account\.tk/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Close modal/i }));
+
+    // Confirmation dialog guards destructive IOC deletion
+    await user.click(screen.getByRole("button", { name: /^Threat Intelligence$/i }));
+    await user.click(await screen.findByRole("button", { name: /Delete IOC verify-account\.tk/i }));
+    expect(await screen.findByText("Delete Threat Indicator")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Cancel$/i }));
   });
 });
