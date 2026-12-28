@@ -17,13 +17,14 @@ import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
 import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
-import { ApiClientError, incidentsApi, reportsApi, threatsApi } from "../../lib/api";
+import { ApiClientError, activityApi, incidentsApi, reportsApi, threatsApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { downloadCsvFile } from "../../lib/csv";
 import { useEvidenceVault } from "../../lib/investigationStore";
 import type { RoleName } from "../../types/auth";
 import type {
   IncidentStatus,
+  RecordFocusTarget,
   SecurityIncidentDetail,
   SecurityIncidentItem,
   SeverityLevel,
@@ -33,6 +34,7 @@ import type {
 interface IncidentReportsWorkspaceProps {
   activeRole: RoleName;
   workspaceId?: string;
+  focusRecord?: RecordFocusTarget | null;
   onAskAi?: (incidentId: string) => void;
 }
 
@@ -53,6 +55,7 @@ const STATUS_TONE: Record<IncidentStatus, "red" | "orange" | "cyan" | "emerald">
 export function IncidentReportsWorkspace({
   activeRole,
   workspaceId = "",
+  focusRecord,
   onAskAi,
 }: IncidentReportsWorkspaceProps) {
   const prefersReduced = useReducedMotion();
@@ -70,6 +73,11 @@ export function IncidentReportsWorkspace({
   const [statusFilter, setStatusFilter] = useState<IncidentStatus | "">("");
   const [severityFilter, setSeverityFilter] = useState<SeverityLevel | "">("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalItems, setTotalItems] = useState(0);
   const [sortBy, setSortBy] = useState<"created_at" | "risk_score" | "severity">("created_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -88,38 +96,57 @@ export function IncidentReportsWorkspace({
     try {
       const [res, iocList] = await Promise.all([
         incidentsApi.list({
-          page: 1,
-          pageSize: 25,
+          page,
+          pageSize: 15,
           status: statusFilter,
           severity: severityFilter,
           q: searchQuery,
+          dateFrom: dateFrom ? `${dateFrom}T00:00:00Z` : undefined,
+          dateTo: dateTo ? `${dateTo}T23:59:59Z` : undefined,
           sortBy,
           sortDir,
         }),
         threatsApi.list({ page: 1, pageSize: 50 }).catch(() => null),
       ]);
       setIncidents(res?.items ?? []);
+      setTotalPages(res?.pagination?.total_pages ?? 0);
+      setTotalItems(res?.pagination?.total_items ?? (res?.items?.length ?? 0));
       setWorkspaceIocs(iocList?.items ?? []);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load incidents.");
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, severityFilter, sortBy, sortDir, statusFilter]);
+  }, [dateFrom, dateTo, page, searchQuery, severityFilter, sortBy, sortDir, statusFilter]);
 
   useEffect(() => {
     void loadIncidents();
   }, [loadIncidents]);
 
-  async function handleInspect(id: string) {
+  const handleInspect = useCallback(async (id: string) => {
     setError(null);
     try {
       const detail = await incidentsApi.getDetail(id);
       setSelected(detail);
+      void activityApi
+        .recordRecentAccess({
+          entity_type: "incident",
+          entity_id: detail.id,
+          title: detail.title,
+          subtitle: `Status ${detail.status} · Risk ${detail.risk_score}/100`,
+          verdict_or_severity: detail.severity,
+        })
+        .catch(() => {});
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load incident details.");
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (focusRecord?.id) {
+      void handleInspect(focusRecord.id);
+    }
+  }, [focusRecord, handleInspect]);
 
   async function handleUpdateStatus(id: string, status: IncidentStatus) {
     if (!canWrite) {
@@ -405,15 +432,16 @@ export function IncidentReportsWorkspace({
           <div className="flex flex-col gap-3 border-b border-slate-800/80 pb-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
-                Security Incidents ({incidents.length})
+                Security Incidents ({totalItems})
               </h3>
               <div className="flex flex-wrap gap-2 text-xs">
                 <select
                   aria-label="Sort incidents by"
                   value={sortBy}
-                  onChange={(e) =>
-                    setSortBy(e.target.value as "created_at" | "risk_score" | "severity")
-                  }
+                  onChange={(e) => {
+                    setSortBy(e.target.value as "created_at" | "risk_score" | "severity");
+                    setPage(1);
+                  }}
                   className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-slate-200"
                 >
                   <option value="created_at">Sort: Newest</option>
@@ -422,7 +450,10 @@ export function IncidentReportsWorkspace({
                 </select>
                 <button
                   type="button"
-                  onClick={() => setSortDir((prev) => (prev === "desc" ? "asc" : "desc"))}
+                  onClick={() => {
+                    setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+                    setPage(1);
+                  }}
                   className="rounded-lg border border-slate-800 bg-[#06090f] px-2 py-1.5 font-mono text-slate-200 transition hover:border-cyan-400/40"
                 >
                   {sortDir === "desc" ? "DESC" : "ASC"}
@@ -430,7 +461,10 @@ export function IncidentReportsWorkspace({
                 <select
                   aria-label="Filter incidents by status"
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as IncidentStatus | "")}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value as IncidentStatus | "");
+                    setPage(1);
+                  }}
                   className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-slate-200"
                 >
                   <option value="">All Statuses</option>
@@ -442,7 +476,10 @@ export function IncidentReportsWorkspace({
                 <select
                   aria-label="Filter incidents by severity"
                   value={severityFilter}
-                  onChange={(e) => setSeverityFilter(e.target.value as SeverityLevel | "")}
+                  onChange={(e) => {
+                    setSeverityFilter(e.target.value as SeverityLevel | "");
+                    setPage(1);
+                  }}
                   className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-slate-200"
                 >
                   <option value="">All Severities</option>
@@ -453,14 +490,39 @@ export function IncidentReportsWorkspace({
                 </select>
               </div>
             </div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-500" />
+            <div className="flex flex-wrap gap-2">
+              <div className="relative min-w-[200px] flex-1">
+                <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-500" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search incidents by title or description..."
+                  className="w-full rounded-lg border border-slate-800 bg-[#06090f] py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-none"
+                />
+              </div>
               <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search incidents by title or description..."
-                className="w-full rounded-lg border border-slate-800 bg-[#06090f] py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-none"
+                type="date"
+                aria-label="Filter incidents from date"
+                value={dateFrom}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 font-mono text-[11px] text-slate-200"
+              />
+              <input
+                type="date"
+                aria-label="Filter incidents to date"
+                value={dateTo}
+                onChange={(e) => {
+                  setDateTo(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 font-mono text-[11px] text-slate-200"
               />
             </div>
           </div>
@@ -525,6 +587,32 @@ export function IncidentReportsWorkspace({
               })
             )}
           </div>
+
+          {totalPages > 1 ? (
+            <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs text-slate-400">
+              <span>
+                Page {page} of {totalPages} ({totalItems} incidents)
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="rounded-md border border-slate-800 px-3 py-1 text-slate-200 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="rounded-md border border-slate-800 px-3 py-1 text-slate-200 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {/* Right Sticky Dossier Brief */}

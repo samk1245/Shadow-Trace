@@ -26,7 +26,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
 import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
-import { ApiClientError, loginAnalyzerApi } from "../../lib/api";
+import { ApiClientError, activityApi, loginAnalyzerApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { useEvidenceVault } from "../../lib/investigationStore";
 import type {
@@ -35,10 +35,12 @@ import type {
   LoginLogAnalyzeResponse,
 } from "../../types/analyses";
 import type { RoleName } from "../../types/auth";
+import type { RecordFocusTarget } from "../../types/intelligence";
 
 interface LoginMonitoringWorkspaceProps {
   activeRole: RoleName;
   workspaceId?: string;
+  focusRecord?: RecordFocusTarget | null;
   onAskAi?: (batchId: string) => void;
   onLookupIp?: (ip: string) => void;
 }
@@ -73,6 +75,7 @@ const SAMPLE_BASELINE_CSV = `timestamp,username,source_ip,country_code,city,user
 export function LoginMonitoringWorkspace({
   activeRole,
   workspaceId = "",
+  focusRecord,
   onAskAi,
   onLookupIp,
 }: LoginMonitoringWorkspaceProps) {
@@ -191,15 +194,30 @@ export function LoginMonitoringWorkspace({
     URL.revokeObjectURL(url);
   }
 
-  async function handleOpenBatch(batchId: string) {
+  const handleOpenBatch = useCallback(async (batchId: string) => {
     setError(null);
     try {
       const detail = await loginAnalyzerApi.getBatchDetail(batchId);
       setBatchResult(detail);
+      void activityApi
+        .recordRecentAccess({
+          entity_type: "login",
+          entity_id: detail.batch.import_batch_id,
+          title: `Auth Batch ${detail.batch.import_batch_id.slice(0, 8)}`,
+          subtitle: `${detail.batch.anomalous_events}/${detail.batch.total_events} anomalous`,
+          verdict_or_severity: detail.batch.anomalous_events > 0 ? "anomalous" : "baseline",
+        })
+        .catch(() => {});
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load batch details.");
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (focusRecord?.id) {
+      void handleOpenBatch(focusRecord.id);
+    }
+  }, [focusRecord, handleOpenBatch]);
 
   const filteredEvents = useMemo(() => {
     if (!batchResult) {

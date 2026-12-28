@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { TextReveal } from "../../components/ui/AnimatedText";
 import { Badge } from "../../components/ui/Badge";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, threatsApi } from "../../lib/api";
@@ -71,6 +72,9 @@ export function ThreatIntelligenceWorkspace({
   const [severity, setSeverity] = useState<SeverityLevel | "">("");
   const [sourceFilter, setSourceFilter] = useState<IocSource | "">("");
   const [confirmedOnly, setConfirmedOnly] = useState(false);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [pendingDeleteIoc, setPendingDeleteIoc] = useState<ThreatIndicatorItem | null>(null);
   const [sortBy, setSortBy] = useState<"last_seen_at" | "severity" | "confidence" | "ioc_value">(
     "last_seen_at",
   );
@@ -115,6 +119,8 @@ export function ThreatIntelligenceWorkspace({
           severity,
           source: sourceFilter,
           confirmedOnly,
+          dateFrom: dateFrom ? `${dateFrom}T00:00:00Z` : undefined,
+          dateTo: dateTo ? `${dateTo}T23:59:59Z` : undefined,
           sortBy,
           sortDir,
         }),
@@ -129,7 +135,7 @@ export function ThreatIntelligenceWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [confirmedOnly, iocType, page, query, severity, sortBy, sortDir, sourceFilter]);
+  }, [confirmedOnly, dateFrom, dateTo, iocType, page, query, severity, sortBy, sortDir, sourceFilter]);
 
   useEffect(() => {
     void loadData();
@@ -287,7 +293,10 @@ export function ThreatIntelligenceWorkspace({
         q: query,
         iocType,
         severity,
+        source: sourceFilter,
         confirmedOnly,
+        dateFrom: dateFrom ? `${dateFrom}T00:00:00Z` : undefined,
+        dateTo: dateTo ? `${dateTo}T23:59:59Z` : undefined,
       });
       triggerDownload(blob, `shadowtrace-iocs.${format}`);
     } catch (err) {
@@ -742,7 +751,28 @@ export function ThreatIntelligenceWorkspace({
               <span>Confirmed Only</span>
             </label>
 
-            {query || iocType || severity || sourceFilter || confirmedOnly ? (
+            <input
+              type="date"
+              aria-label="Filter IOCs from date"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-2 font-mono text-[11px] text-slate-200"
+            />
+            <input
+              type="date"
+              aria-label="Filter IOCs to date"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-2 font-mono text-[11px] text-slate-200"
+            />
+
+            {query || iocType || severity || sourceFilter || confirmedOnly || dateFrom || dateTo ? (
               <button
                 type="button"
                 onClick={() => {
@@ -751,6 +781,8 @@ export function ThreatIntelligenceWorkspace({
                   setSeverity("");
                   setSourceFilter("");
                   setConfirmedOnly(false);
+                  setDateFrom("");
+                  setDateTo("");
                   setPage(1);
                 }}
                 className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-2 text-slate-400 transition hover:border-slate-700 hover:text-slate-200"
@@ -861,8 +893,9 @@ export function ThreatIntelligenceWorkspace({
                         {canDelete ? (
                           <button
                             type="button"
-                            onClick={() => void handleDelete(item.id)}
+                            onClick={() => setPendingDeleteIoc(item)}
                             title="Delete IOC"
+                            aria-label={`Delete IOC ${item.ioc_value}`}
                             className="rounded-md border border-slate-800 bg-[#06090f] p-1.5 text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -901,6 +934,26 @@ export function ThreatIntelligenceWorkspace({
           </div>
         ) : null}
       </div>
+
+      <ConfirmDialog
+        open={pendingDeleteIoc !== null}
+        onClose={() => setPendingDeleteIoc(null)}
+        onConfirm={() => {
+          const target = pendingDeleteIoc;
+          setPendingDeleteIoc(null);
+          if (target) {
+            void handleDelete(target.id);
+          }
+        }}
+        title="Delete Threat Indicator"
+        description={
+          pendingDeleteIoc
+            ? `Permanently remove "${pendingDeleteIoc.ioc_value}" from this workspace's IOC registry and unlink it from associated incidents?`
+            : ""
+        }
+        confirmLabel="Delete IOC"
+        destructive
+      />
     </div>
   );
 }

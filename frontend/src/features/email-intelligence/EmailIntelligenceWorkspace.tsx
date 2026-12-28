@@ -4,10 +4,12 @@ import {
   Bookmark,
   BookmarkCheck,
   Bot,
+  Download,
   ExternalLink,
   Globe,
   Mail,
   MailWarning,
+  Search,
   ShieldCheck,
   Upload,
 } from "lucide-react";
@@ -17,16 +19,19 @@ import { Badge } from "../../components/ui/Badge";
 import { Card, ExpandableCard } from "../../components/ui/Card";
 import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
-import { ApiClientError, emailAnalyzerApi } from "../../lib/api";
+import { ApiClientError, activityApi, emailAnalyzerApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { downloadCsvFile } from "../../lib/csv";
 import { useEvidenceVault } from "../../lib/investigationStore";
 import type { EmailAnalysisListItem, EmailAnalysisResponse } from "../../types/analyses";
 import type { RoleName } from "../../types/auth";
+import type { RecordFocusTarget } from "../../types/intelligence";
 import type { ThreatClassification } from "../../types/urlAnalysis";
 
 interface EmailIntelligenceWorkspaceProps {
   activeRole: RoleName;
   workspaceId?: string;
+  focusRecord?: RecordFocusTarget | null;
   onAskAi?: (analysisId: string) => void;
   onInspectUrl?: (url: string) => void;
 }
@@ -83,6 +88,7 @@ A new SSH public key was added to your GitHub account. You can review your autho
 export function EmailIntelligenceWorkspace({
   activeRole,
   workspaceId = "",
+  focusRecord,
   onAskAi,
   onInspectUrl,
 }: EmailIntelligenceWorkspaceProps) {
@@ -97,6 +103,9 @@ export function EmailIntelligenceWorkspace({
   const [analysis, setAnalysis] = useState<EmailAnalysisResponse | null>(null);
   const [history, setHistory] = useState<EmailAnalysisListItem[]>([]);
   const [historyFilter, setHistoryFilter] = useState<ThreatClassification | "">("");
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historySortBy, setHistorySortBy] = useState<"created_at" | "risk_score">("created_at");
+  const [historySortDir, setHistorySortDir] = useState<"asc" | "desc">("desc");
   const [historyPage, setHistoryPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -110,6 +119,9 @@ export function EmailIntelligenceWorkspace({
         page: historyPage,
         pageSize: 8,
         classification: historyFilter,
+        q: historyQuery,
+        sortBy: historySortBy,
+        sortDir: historySortDir,
       });
       setHistory(data.items);
       setTotalPages(data.pagination.total_pages);
@@ -118,7 +130,7 @@ export function EmailIntelligenceWorkspace({
     } finally {
       setLoadingHistory(false);
     }
-  }, [historyFilter, historyPage]);
+  }, [historyFilter, historyPage, historyQuery, historySortBy, historySortDir]);
 
   useEffect(() => {
     void loadHistory();
@@ -161,15 +173,30 @@ export function EmailIntelligenceWorkspace({
     }
   }
 
-  async function handleSelectHistory(id: string) {
+  const handleSelectHistory = useCallback(async (id: string) => {
     setError(null);
     try {
       const detail = await emailAnalyzerApi.getDetail(id);
       setAnalysis(detail);
+      void activityApi
+        .recordRecentAccess({
+          entity_type: "email",
+          entity_id: detail.id,
+          title: detail.subject || detail.sender_email || "Email Analysis",
+          subtitle: `Sender ${detail.sender_email || "unknown"} · Risk ${detail.risk_score}/100`,
+          verdict_or_severity: detail.classification,
+        })
+        .catch(() => {});
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to retrieve email detail.");
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (focusRecord?.id) {
+      void handleSelectHistory(focusRecord.id);
+    }
+  }, [focusRecord, handleSelectHistory]);
 
   return (
     <div className="space-y-8">
@@ -553,7 +580,7 @@ export function EmailIntelligenceWorkspace({
         ) : null}
 
       <div className="st-panel rounded-xl p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
               Email Phishing Scan History
@@ -562,20 +589,82 @@ export function EmailIntelligenceWorkspace({
               Persisted email evaluations scoped to the active workspace.
             </p>
           </div>
-          <select
-            aria-label="Filter email history by classification"
-            value={historyFilter}
-            onChange={(e) => {
-              setHistoryFilter(e.target.value as ThreatClassification | "");
-              setHistoryPage(1);
-            }}
-            className="rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 text-xs text-slate-200 focus:outline-none"
-          >
-            <option value="">All Classifications</option>
-            <option value="malicious">Malicious</option>
-            <option value="suspicious">Suspicious</option>
-            <option value="benign">Benign</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-500" />
+              <input
+                type="text"
+                aria-label="Search email scan history"
+                value={historyQuery}
+                onChange={(e) => {
+                  setHistoryQuery(e.target.value);
+                  setHistoryPage(1);
+                }}
+                placeholder="Search sender or subject..."
+                className="w-44 rounded-lg border border-slate-800 bg-[#06090f] py-1.5 pr-2.5 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none"
+              />
+            </div>
+            <select
+              aria-label="Filter email history by classification"
+              value={historyFilter}
+              onChange={(e) => {
+                setHistoryFilter(e.target.value as ThreatClassification | "");
+                setHistoryPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+            >
+              <option value="">All Verdicts</option>
+              <option value="malicious">Malicious</option>
+              <option value="suspicious">Suspicious</option>
+              <option value="benign">Benign</option>
+            </select>
+            <select
+              aria-label="Sort email history by"
+              value={historySortBy}
+              onChange={(e) => {
+                setHistorySortBy(e.target.value as "created_at" | "risk_score");
+                setHistoryPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+            >
+              <option value="created_at">Sort: Date</option>
+              <option value="risk_score">Sort: Risk Score</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                setHistorySortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+                setHistoryPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-2 py-1.5 font-mono text-slate-200 hover:border-cyan-400/40"
+            >
+              {historySortDir === "desc" ? "DESC" : "ASC"}
+            </button>
+            <button
+              type="button"
+              disabled={history.length === 0}
+              onClick={() =>
+                downloadCsvFile(
+                  "shadowtrace-email-history.csv",
+                  ["Sender", "Subject", "SPF", "DKIM", "DMARC", "Classification", "Risk Score", "Created At"],
+                  history.map((h) => [
+                    h.sender_email ?? "",
+                    h.subject ?? "",
+                    h.spf_status,
+                    h.dkim_status,
+                    h.dmarc_status,
+                    h.classification,
+                    h.risk_score,
+                    h.created_at,
+                  ]),
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-slate-200 hover:border-emerald-400/40 disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-400" />
+              <span>CSV</span>
+            </button>
+          </div>
         </div>
 
         <div className="st-table-scroll mt-4">

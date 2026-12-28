@@ -1,19 +1,23 @@
 import { motion, useReducedMotion } from "framer-motion";
 import {
   CheckCircle2,
+  ChevronDown,
   Download,
+  FileText,
   KeyRound,
   Laptop,
   Lock,
   ScrollText,
   ShieldAlert,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   Users,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { TextReveal } from "../../components/ui/AnimatedText";
 import { Badge } from "../../components/ui/Badge";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { ApiClientError, authApi, settingsApi } from "../../lib/api";
@@ -26,6 +30,7 @@ import type {
   PaginationMeta,
   RoleName,
   SessionItem,
+  UserPreferencesResponse,
   WorkspaceMemberItem,
   WorkspaceSettingsResponse,
 } from "../../types/auth";
@@ -37,6 +42,8 @@ interface SettingsWorkspaceProps {
   currentUserId: string;
   currentUserName?: string;
   currentUserEmail?: string;
+  preferences?: UserPreferencesResponse | null;
+  onPreferencesUpdated?: (prefs: UserPreferencesResponse) => void;
   onWorkspaceUpdated: () => Promise<void>;
   onSignedOutAll: () => void;
 }
@@ -53,6 +60,8 @@ export function SettingsWorkspace({
   currentUserId,
   currentUserName = "",
   currentUserEmail = "",
+  preferences,
+  onPreferencesUpdated,
   onWorkspaceUpdated,
   onSignedOutAll,
 }: SettingsWorkspaceProps) {
@@ -61,11 +70,41 @@ export function SettingsWorkspace({
   const [activeTab, setActiveTab] = useState<SettingsTab>("workspace");
 
   const [profileName, setProfileName] = useState(currentUserName);
+  const [jobTitle, setJobTitle] = useState(preferences?.job_title ?? "");
+  const [timezone, setTimezone] = useState(preferences?.timezone ?? "UTC");
+  const [defaultDays, setDefaultDays] = useState<7 | 14 | 30 | 90>(
+    preferences?.default_dashboard_days ?? 14,
+  );
+  const [liveTelemetry, setLiveTelemetry] = useState(preferences?.live_telemetry_enabled ?? true);
+  const [notifyMinSeverity, setNotifyMinSeverity] = useState<
+    "info" | "warning" | "high" | "critical"
+  >(preferences?.notify_min_severity ?? "info");
+  const [compactTables, setCompactTables] = useState(preferences?.compact_tables ?? false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   useEffect(() => {
     setProfileName(currentUserName);
   }, [currentUserName]);
+
+  useEffect(() => {
+    if (preferences) {
+      setJobTitle(preferences.job_title ?? "");
+      setTimezone(preferences.timezone || "UTC");
+      setDefaultDays(preferences.default_dashboard_days);
+      setLiveTelemetry(preferences.live_telemetry_enabled);
+      setNotifyMinSeverity(preferences.notify_min_severity);
+      setCompactTables(preferences.compact_tables);
+    }
+  }, [preferences]);
 
   const [settingsData, setSettingsData] = useState<WorkspaceSettingsResponse | null>(null);
   const [members, setMembers] = useState<WorkspaceMemberItem[]>([]);
@@ -92,9 +131,14 @@ export function SettingsWorkspace({
 
   const [auditPage, setAuditPage] = useState(1);
   const [auditActionFilter, setAuditActionFilter] = useState("");
+  const [auditActorFilter, setAuditActorFilter] = useState("");
+  const [auditResourceFilter, setAuditResourceFilter] = useState("");
+  const [auditDateFrom, setAuditDateFrom] = useState("");
+  const [auditDateTo, setAuditDateTo] = useState("");
   const [auditStatusFilter, setAuditStatusFilter] = useState<"" | "success" | "failure" | "denied">(
     "",
   );
+  const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [exportingAudit, setExportingAudit] = useState(false);
 
@@ -153,6 +197,10 @@ export function SettingsWorkspace({
         page: auditPage,
         pageSize: 15,
         action: auditActionFilter,
+        actor: auditActorFilter,
+        resourceType: auditResourceFilter,
+        dateFrom: auditDateFrom ? `${auditDateFrom}T00:00:00Z` : undefined,
+        dateTo: auditDateTo ? `${auditDateTo}T23:59:59Z` : undefined,
         status: auditStatusFilter,
       });
       if (!mountedRef.current) {
@@ -171,7 +219,16 @@ export function SettingsWorkspace({
         setLoadingAudit(false);
       }
     }
-  }, [auditActionFilter, auditPage, auditStatusFilter, isAdminOrOwner]);
+  }, [
+    auditActionFilter,
+    auditActorFilter,
+    auditDateFrom,
+    auditDateTo,
+    auditPage,
+    auditResourceFilter,
+    auditStatusFilter,
+    isAdminOrOwner,
+  ]);
 
   useEffect(() => {
     void loadCoreSettings();
@@ -194,14 +251,52 @@ export function SettingsWorkspace({
     }
     setSavingProfile(true);
     try {
-      await authApi.updateProfile({ full_name: trimmed });
+      await authApi.updateProfile({
+        full_name: trimmed,
+        job_title: jobTitle.trim() || null,
+        timezone: timezone.trim() || "UTC",
+      });
+      const updatedPrefs = await authApi.getPreferences().catch(() => null);
+      if (updatedPrefs) {
+        onPreferencesUpdated?.(updatedPrefs);
+      }
       await onWorkspaceUpdated();
-      setFeedback("Profile updated.");
+      setFeedback("Operator profile updated.");
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to update profile.");
     } finally {
       setSavingProfile(false);
     }
+  }
+
+  async function handleSavePreferences(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+    setSavingPrefs(true);
+    try {
+      const updated = await authApi.updatePreferences({
+        theme,
+        default_dashboard_days: defaultDays,
+        live_telemetry_enabled: liveTelemetry,
+        notify_min_severity: notifyMinSeverity,
+        compact_tables: compactTables,
+      });
+      onPreferencesUpdated?.(updated);
+      setFeedback("Personalized preferences saved.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to save preferences.");
+    } finally {
+      setSavingPrefs(false);
+    }
+  }
+
+  function handleThemeSelect(nextTheme: "dark" | "light") {
+    setTheme(nextTheme);
+    void authApi
+      .updatePreferences({ theme: nextTheme })
+      .then((updated) => onPreferencesUpdated?.(updated))
+      .catch(() => {});
   }
 
   async function handleSaveWorkspace(e: FormEvent) {
@@ -416,10 +511,10 @@ export function SettingsWorkspace({
             className="grid gap-6 lg:grid-cols-2"
           >
             <div className="st-panel rounded-xl p-5 lg:col-span-2">
-              <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+              <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
                 <form
                   onSubmit={(e) => void handleSaveProfile(e)}
-                  className="flex-1 space-y-3"
+                  className="flex-1 space-y-4"
                 >
                   <div>
                     <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
@@ -432,13 +527,13 @@ export function SettingsWorkspace({
                           <code className="font-mono text-cyan-300">{currentUserEmail}</code>
                         </>
                       ) : (
-                        "Update your operator display name."
+                        "Update your operator profile details."
                       )}
                     </p>
                   </div>
 
-                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
-                    <div className="flex-1">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
                       <label
                         htmlFor="profile-name-input"
                         className="block text-xs font-medium text-slate-300"
@@ -453,17 +548,57 @@ export function SettingsWorkspace({
                         maxLength={120}
                         value={profileName}
                         onChange={(e) => setProfileName(e.target.value)}
-                        className="mt-1.5 w-full rounded-lg border border-slate-800 bg-[#06090f] px-3.5 py-2 text-sm text-slate-100 focus:border-emerald-500/50 focus:outline-none"
+                        className="mt-1.5 w-full rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-sm text-slate-100 focus:border-emerald-500/50 focus:outline-none"
                       />
                     </div>
-                    <button
-                      type="submit"
-                      disabled={savingProfile || profileName.trim() === currentUserName.trim()}
-                      className="inline-flex shrink-0 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {savingProfile ? "Saving..." : "Save Profile"}
-                    </button>
+                    <div>
+                      <label
+                        htmlFor="profile-title-input"
+                        className="block text-xs font-medium text-slate-300"
+                      >
+                        Job Title / Role
+                      </label>
+                      <input
+                        id="profile-title-input"
+                        type="text"
+                        maxLength={100}
+                        value={jobTitle}
+                        onChange={(e) => setJobTitle(e.target.value)}
+                        placeholder="e.g. Security Analyst"
+                        className="mt-1.5 w-full rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500/50 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="profile-tz-select"
+                        className="block text-xs font-medium text-slate-300"
+                      >
+                        Timezone
+                      </label>
+                      <select
+                        id="profile-tz-select"
+                        value={timezone}
+                        onChange={(e) => setTimezone(e.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-sm text-slate-100 focus:border-emerald-500/50 focus:outline-none"
+                      >
+                        <option value="UTC">UTC</option>
+                        <option value="America/New_York">America/New_York (ET)</option>
+                        <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+                        <option value="Europe/London">Europe/London (GMT/BST)</option>
+                        <option value="Europe/Berlin">Europe/Berlin (CET)</option>
+                        <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                        <option value="Asia/Tokyo">Asia/Tokyo (JST)</option>
+                      </select>
+                    </div>
                   </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="inline-flex shrink-0 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {savingProfile ? "Saving..." : "Save Profile"}
+                  </button>
                 </form>
 
                 <div className="border-t border-slate-800 pt-4 lg:w-64 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
@@ -471,7 +606,7 @@ export function SettingsWorkspace({
                     Appearance
                   </h4>
                   <p className="mt-1 text-xs text-slate-400">
-                    Choose your interface theme.
+                    Choose your persisted interface theme.
                   </p>
                   <div
                     role="group"
@@ -480,7 +615,7 @@ export function SettingsWorkspace({
                   >
                     <button
                       type="button"
-                      onClick={() => setTheme("dark")}
+                      onClick={() => handleThemeSelect("dark")}
                       aria-pressed={theme === "dark"}
                       className={cn(
                         "rounded-md px-3 py-1.5 text-xs font-medium transition",
@@ -493,7 +628,7 @@ export function SettingsWorkspace({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTheme("light")}
+                      onClick={() => handleThemeSelect("light")}
                       aria-pressed={theme === "light"}
                       className={cn(
                         "rounded-md px-3 py-1.5 text-xs font-medium transition",
@@ -507,6 +642,90 @@ export function SettingsWorkspace({
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="st-panel rounded-xl p-5 lg:col-span-2">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-emerald-400" />
+                <h3 className="font-[var(--font-display)] text-base font-semibold text-slate-100">
+                  Personalized Telemetry & Alert Preferences
+                </h3>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
+                Customize default dashboard windows, live SSE updates, and minimum notification severity.
+              </p>
+
+              <form onSubmit={(e) => void handleSavePreferences(e)} className="mt-4 space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <label htmlFor="pref-days" className="block text-xs font-medium text-slate-300">
+                      Default Analytics Window
+                    </label>
+                    <select
+                      id="pref-days"
+                      value={defaultDays}
+                      onChange={(e) => setDefaultDays(Number(e.target.value) as 7 | 14 | 30 | 90)}
+                      className="mt-1.5 w-full rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-xs text-slate-100"
+                    >
+                      <option value={7}>Last 7 Days</option>
+                      <option value={14}>Last 14 Days</option>
+                      <option value={30}>Last 30 Days</option>
+                      <option value={90}>Last 90 Days</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="pref-notify-sev"
+                      className="block text-xs font-medium text-slate-300"
+                    >
+                      Min Notification Severity
+                    </label>
+                    <select
+                      id="pref-notify-sev"
+                      value={notifyMinSeverity}
+                      onChange={(e) =>
+                        setNotifyMinSeverity(
+                          e.target.value as "info" | "warning" | "high" | "critical",
+                        )
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2 text-xs text-slate-100"
+                    >
+                      <option value="info">All Alerts (Info+)</option>
+                      <option value="warning">Warning & Above</option>
+                      <option value="high">High & Critical</option>
+                      <option value="critical">Critical Only</option>
+                    </select>
+                  </div>
+
+                  <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2.5 text-xs text-slate-200">
+                    <span>Real-time Telemetry Sync</span>
+                    <input
+                      type="checkbox"
+                      checked={liveTelemetry}
+                      onChange={(e) => setLiveTelemetry(e.target.checked)}
+                    />
+                  </label>
+
+                  <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-800 bg-[#06090f] px-3 py-2.5 text-xs text-slate-200">
+                    <span>Compact Data Tables</span>
+                    <input
+                      type="checkbox"
+                      checked={compactTables}
+                      onChange={(e) => setCompactTables(e.target.checked)}
+                    />
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingPrefs}
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{savingPrefs ? "Saving Preferences..." : "Save Preferences"}</span>
+                </button>
+              </form>
             </div>
 
             <div className="st-panel rounded-xl p-5">
@@ -796,7 +1015,14 @@ export function SettingsWorkspace({
                             </select>
                             <button
                               type="button"
-                              onClick={() => void handleRemoveMember(member.id, member.email)}
+                              onClick={() =>
+                                setConfirmState({
+                                  title: "Remove Workspace Member",
+                                  description: `Remove ${member.email} (${member.role}) from this workspace? They will immediately lose access to tenant records.`,
+                                  confirmLabel: "Remove Member",
+                                  onConfirm: () => handleRemoveMember(member.id, member.email),
+                                })
+                              }
                               aria-label={`Remove ${member.email}`}
                               className="rounded-md border border-slate-800 bg-[#06090f] p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:text-rose-300"
                             >
@@ -871,14 +1097,30 @@ export function SettingsWorkspace({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleLogoutAll(true)}
+                  onClick={() =>
+                    setConfirmState({
+                      title: "Revoke Other Sessions",
+                      description:
+                        "Immediately invalidate every other active session for your account while keeping this browser signed in?",
+                      confirmLabel: "Revoke Others",
+                      onConfirm: () => handleLogoutAll(true),
+                    })
+                  }
                   className="rounded-lg border border-slate-700 bg-[#06090f] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-orange-400/50 hover:text-orange-300"
                 >
                   Revoke Other Sessions
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleLogoutAll(false)}
+                  onClick={() =>
+                    setConfirmState({
+                      title: "Sign Out All Devices",
+                      description:
+                        "Revoke all active JWT refresh sessions including your current device? You will need to sign in again.",
+                      confirmLabel: "Sign Out All",
+                      onConfirm: () => handleLogoutAll(false),
+                    })
+                  }
                   className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
                 >
                   Sign Out All Devices
@@ -975,7 +1217,29 @@ export function SettingsWorkspace({
                     }}
                     placeholder="Filter action (e.g. auth)"
                     aria-label="Filter audit action"
-                    className="rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                    className="w-36 rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    value={auditActorFilter}
+                    onChange={(e) => {
+                      setAuditActorFilter(e.target.value);
+                      setAuditPage(1);
+                    }}
+                    placeholder="Filter actor email"
+                    aria-label="Filter audit actor"
+                    className="w-36 rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    value={auditResourceFilter}
+                    onChange={(e) => {
+                      setAuditResourceFilter(e.target.value);
+                      setAuditPage(1);
+                    }}
+                    placeholder="Resource type"
+                    aria-label="Filter audit resource"
+                    className="w-32 rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
                   />
                   <select
                     aria-label="Filter audit status"
@@ -986,13 +1250,33 @@ export function SettingsWorkspace({
                       );
                       setAuditPage(1);
                     }}
-                    className="rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 text-xs text-slate-200"
+                    className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs text-slate-200"
                   >
                     <option value="">All Statuses</option>
                     <option value="success">Success</option>
                     <option value="failure">Failure</option>
                     <option value="denied">Denied</option>
                   </select>
+                  <input
+                    type="date"
+                    aria-label="Audit logs start date"
+                    value={auditDateFrom}
+                    onChange={(e) => {
+                      setAuditDateFrom(e.target.value);
+                      setAuditPage(1);
+                    }}
+                    className="rounded-lg border border-slate-800 bg-[#06090f] px-2 py-1.5 font-mono text-[11px] text-slate-200"
+                  />
+                  <input
+                    type="date"
+                    aria-label="Audit logs end date"
+                    value={auditDateTo}
+                    onChange={(e) => {
+                      setAuditDateTo(e.target.value);
+                      setAuditPage(1);
+                    }}
+                    className="rounded-lg border border-slate-800 bg-[#06090f] px-2 py-1.5 font-mono text-[11px] text-slate-200"
+                  />
                   <button
                     type="button"
                     disabled={exportingAudit}
@@ -1001,6 +1285,10 @@ export function SettingsWorkspace({
                       try {
                         const blob = await settingsApi.exportAuditLogs("csv", {
                           action: auditActionFilter || undefined,
+                          actor: auditActorFilter || undefined,
+                          resourceType: auditResourceFilter || undefined,
+                          dateFrom: auditDateFrom ? `${auditDateFrom}T00:00:00Z` : undefined,
+                          dateTo: auditDateTo ? `${auditDateTo}T23:59:59Z` : undefined,
                           status: auditStatusFilter || undefined,
                         });
                         downloadBlobFile(blob, "shadowtrace-audit-logs.csv");
@@ -1014,10 +1302,40 @@ export function SettingsWorkspace({
                         setExportingAudit(false);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/40 hover:text-emerald-300 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/40 hover:text-emerald-300 disabled:opacity-50"
                   >
                     <Download className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Export CSV</span>
+                    <span>CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportingAudit}
+                    onClick={async () => {
+                      setExportingAudit(true);
+                      try {
+                        const blob = await settingsApi.exportAuditLogs("pdf", {
+                          action: auditActionFilter || undefined,
+                          actor: auditActorFilter || undefined,
+                          resourceType: auditResourceFilter || undefined,
+                          dateFrom: auditDateFrom ? `${auditDateFrom}T00:00:00Z` : undefined,
+                          dateTo: auditDateTo ? `${auditDateTo}T23:59:59Z` : undefined,
+                          status: auditStatusFilter || undefined,
+                        });
+                        downloadBlobFile(blob, "shadowtrace-audit-logs.pdf");
+                      } catch (err) {
+                        setError(
+                          err instanceof ApiClientError
+                            ? err.message
+                            : "Failed to export audit logs.",
+                        );
+                      } finally {
+                        setExportingAudit(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-orange-400/40 hover:text-orange-300 disabled:opacity-50"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-orange-400" />
+                    <span>PDF</span>
                   </button>
                   <button
                     type="button"
@@ -1027,6 +1345,10 @@ export function SettingsWorkspace({
                       try {
                         const blob = await settingsApi.exportAuditLogs("json", {
                           action: auditActionFilter || undefined,
+                          actor: auditActorFilter || undefined,
+                          resourceType: auditResourceFilter || undefined,
+                          dateFrom: auditDateFrom ? `${auditDateFrom}T00:00:00Z` : undefined,
+                          dateTo: auditDateTo ? `${auditDateTo}T23:59:59Z` : undefined,
                           status: auditStatusFilter || undefined,
                         });
                         downloadBlobFile(blob, "shadowtrace-audit-logs.json");
@@ -1040,10 +1362,10 @@ export function SettingsWorkspace({
                         setExportingAudit(false);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/40 hover:text-cyan-300 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/40 hover:text-cyan-300 disabled:opacity-50"
                   >
                     <Download className="h-3.5 w-3.5 text-cyan-400" />
-                    <span>Export JSON</span>
+                    <span>JSON</span>
                   </button>
                 </div>
               </div>
@@ -1064,42 +1386,83 @@ export function SettingsWorkspace({
                         <th className="py-2 pr-3">Actor</th>
                         <th className="py-2 pr-3">Resource</th>
                         <th className="py-2 pr-3">IP</th>
-                        <th className="py-2">Status</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 text-right">Details</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/60">
-                      {auditLogs.map((log) => (
-                        <tr key={log.id} className="text-slate-300">
-                          <td className="py-2.5 pr-3 font-mono text-[11px] whitespace-nowrap text-slate-400">
-                            {new Date(log.created_at).toLocaleString()}
-                          </td>
-                          <td className="py-2.5 pr-3 font-mono text-[11px] text-cyan-300">
-                            {log.action}
-                          </td>
-                          <td className="py-2.5 pr-3 text-slate-300">
-                            {log.actor_email ?? "anonymous"}
-                          </td>
-                          <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
-                            {log.resource_type}
-                          </td>
-                          <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
-                            {log.ip_address ?? "—"}
-                          </td>
-                          <td className="py-2.5">
-                            <Badge
-                              tone={
-                                log.status === "success"
-                                  ? "emerald"
-                                  : log.status === "denied"
-                                    ? "red"
-                                    : "orange"
-                              }
-                            >
-                              {log.status}
-                            </Badge>
-                          </td>
-                        </tr>
-                      ))}
+                      {auditLogs.map((log) => {
+                        const isExpanded = expandedAuditId === log.id;
+                        return (
+                          <Fragment key={log.id}>
+                            <tr className="text-slate-300 hover:bg-slate-900/35">
+                              <td className="py-2.5 pr-3 font-mono text-[11px] whitespace-nowrap text-slate-400">
+                                {new Date(log.created_at).toLocaleString()}
+                              </td>
+                              <td className="py-2.5 pr-3 font-mono text-[11px] text-cyan-300">
+                                {log.action}
+                              </td>
+                              <td className="py-2.5 pr-3 text-slate-300">
+                                {log.actor_email ?? "anonymous"}
+                              </td>
+                              <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
+                                {log.resource_type}
+                              </td>
+                              <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
+                                {log.ip_address ?? "—"}
+                              </td>
+                              <td className="py-2.5 pr-3">
+                                <Badge
+                                  tone={
+                                    log.status === "success"
+                                      ? "emerald"
+                                      : log.status === "denied"
+                                        ? "red"
+                                        : "orange"
+                                  }
+                                >
+                                  {log.status}
+                                </Badge>
+                              </td>
+                              <td className="py-2.5 text-right">
+                                <button
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  onClick={() =>
+                                    setExpandedAuditId((prev) => (prev === log.id ? null : log.id))
+                                  }
+                                  className="inline-flex items-center gap-1 rounded border border-slate-800 bg-[#06090f] px-2 py-0.5 text-[10px] text-slate-300 hover:border-cyan-400/40"
+                                >
+                                  <span>JSON</span>
+                                  <ChevronDown
+                                    className={cn(
+                                      "h-3 w-3 transition-transform",
+                                      isExpanded && "rotate-180",
+                                    )}
+                                  />
+                                </button>
+                              </td>
+                            </tr>
+                            {isExpanded ? (
+                              <tr className="bg-[#06090f]/80">
+                                <td colSpan={7} className="px-3 py-2.5">
+                                  <pre className="overflow-x-auto font-mono text-[11px] text-slate-300">
+                                    {JSON.stringify(
+                                      {
+                                        resource_id: log.resource_id,
+                                        user_agent: log.user_agent,
+                                        details: log.details,
+                                      },
+                                      null,
+                                      2,
+                                    )}
+                                  </pre>
+                                </td>
+                              </tr>
+                            ) : null}
+                          </Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1133,6 +1496,28 @@ export function SettingsWorkspace({
             </motion.div>
           )
         ) : null}
+
+      <ConfirmDialog
+        open={confirmState !== null}
+        onClose={() => setConfirmState(null)}
+        onConfirm={async () => {
+          if (!confirmState) {
+            return;
+          }
+          setConfirmBusy(true);
+          try {
+            await confirmState.onConfirm();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+        title={confirmState?.title ?? "Confirm Action"}
+        description={confirmState?.description ?? ""}
+        confirmLabel={confirmState?.confirmLabel ?? "Confirm"}
+        destructive
+        busy={confirmBusy}
+      />
     </div>
   );
 }

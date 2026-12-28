@@ -6,6 +6,7 @@ import {
   Bot,
   Check,
   Copy,
+  Download,
   FileCheck2,
   FileSearch,
   Lock,
@@ -19,16 +20,19 @@ import { Badge } from "../../components/ui/Badge";
 import { Card, ExpandableCard } from "../../components/ui/Card";
 import { SkeletonTable } from "../../components/ui/MotionPrimitives";
 import { StatusBanner } from "../../components/ui/StatusBanner";
-import { ApiClientError, fileAnalyzerApi } from "../../lib/api";
+import { ApiClientError, activityApi, fileAnalyzerApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { downloadCsvFile } from "../../lib/csv";
 import { useEvidenceVault } from "../../lib/investigationStore";
 import type { FileAnalysisListItem, FileAnalysisResponse } from "../../types/analyses";
 import type { RoleName } from "../../types/auth";
+import type { RecordFocusTarget } from "../../types/intelligence";
 import type { ThreatClassification } from "../../types/urlAnalysis";
 
 interface FileAnalyzerWorkspaceProps {
   activeRole: RoleName;
   workspaceId?: string;
+  focusRecord?: RecordFocusTarget | null;
   onAskAi?: (analysisId: string) => void;
   onLookupHash?: (sha256: string) => void;
 }
@@ -59,6 +63,7 @@ function formatBytes(bytes: number): string {
 export function FileAnalyzerWorkspace({
   activeRole,
   workspaceId = "",
+  focusRecord,
   onAskAi,
   onLookupHash,
 }: FileAnalyzerWorkspaceProps) {
@@ -74,6 +79,9 @@ export function FileAnalyzerWorkspace({
   const [analysis, setAnalysis] = useState<FileAnalysisResponse | null>(null);
   const [history, setHistory] = useState<FileAnalysisListItem[]>([]);
   const [historyFilter, setHistoryFilter] = useState<ThreatClassification | "">("");
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historySortBy, setHistorySortBy] = useState<"created_at" | "risk_score" | "file_size_bytes">("created_at");
+  const [historySortDir, setHistorySortDir] = useState<"asc" | "desc">("desc");
   const [historyPage, setHistoryPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -87,6 +95,9 @@ export function FileAnalyzerWorkspace({
         page: historyPage,
         pageSize: 8,
         classification: historyFilter,
+        q: historyQuery,
+        sortBy: historySortBy,
+        sortDir: historySortDir,
       });
       setHistory(data.items);
       setTotalPages(data.pagination.total_pages);
@@ -95,7 +106,7 @@ export function FileAnalyzerWorkspace({
     } finally {
       setLoadingHistory(false);
     }
-  }, [historyFilter, historyPage]);
+  }, [historyFilter, historyPage, historyQuery, historySortBy, historySortDir]);
 
   useEffect(() => {
     void loadHistory();
@@ -132,15 +143,30 @@ export function FileAnalyzerWorkspace({
     }
   }
 
-  async function handleSelectHistory(id: string) {
+  const handleSelectHistory = useCallback(async (id: string) => {
     setError(null);
     try {
       const detail = await fileAnalyzerApi.getDetail(id);
       setAnalysis(detail);
+      void activityApi
+        .recordRecentAccess({
+          entity_type: "file",
+          entity_id: detail.id,
+          title: detail.sanitized_filename,
+          subtitle: `${detail.magic_type} · Risk ${detail.risk_score}/100`,
+          verdict_or_severity: detail.classification,
+        })
+        .catch(() => {});
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load file scan record.");
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (focusRecord?.id) {
+      void handleSelectHistory(focusRecord.id);
+    }
+  }, [focusRecord, handleSelectHistory]);
 
   async function handleCopy(label: string, val: string) {
     try {
@@ -610,7 +636,7 @@ export function FileAnalyzerWorkspace({
 
       {/* History Table */}
       <div className="st-panel rounded-xl p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
               Workspace File Inspection History
@@ -619,20 +645,83 @@ export function FileAnalyzerWorkspace({
               Non-executing metadata & hash verdicts stored per workspace.
             </p>
           </div>
-          <select
-            aria-label="Filter file history by classification"
-            value={historyFilter}
-            onChange={(e) => {
-              setHistoryFilter(e.target.value as ThreatClassification | "");
-              setHistoryPage(1);
-            }}
-            className="rounded-lg border border-slate-800 bg-[#06090f] px-3 py-1.5 text-xs text-slate-200 focus:outline-none"
-          >
-            <option value="">All Classifications</option>
-            <option value="malicious">Malicious</option>
-            <option value="suspicious">Suspicious</option>
-            <option value="benign">Benign</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-500" />
+              <input
+                type="text"
+                aria-label="Search file scan history"
+                value={historyQuery}
+                onChange={(e) => {
+                  setHistoryQuery(e.target.value);
+                  setHistoryPage(1);
+                }}
+                placeholder="Search filename or SHA-256..."
+                className="w-44 rounded-lg border border-slate-800 bg-[#06090f] py-1.5 pr-2.5 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none"
+              />
+            </div>
+            <select
+              aria-label="Filter file history by classification"
+              value={historyFilter}
+              onChange={(e) => {
+                setHistoryFilter(e.target.value as ThreatClassification | "");
+                setHistoryPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+            >
+              <option value="">All Verdicts</option>
+              <option value="malicious">Malicious</option>
+              <option value="suspicious">Suspicious</option>
+              <option value="benign">Benign</option>
+            </select>
+            <select
+              aria-label="Sort file history by"
+              value={historySortBy}
+              onChange={(e) => {
+                setHistorySortBy(
+                  e.target.value as "created_at" | "risk_score" | "file_size_bytes",
+                );
+                setHistoryPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+            >
+              <option value="created_at">Sort: Date</option>
+              <option value="risk_score">Sort: Risk Score</option>
+              <option value="file_size_bytes">Sort: File Size</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                setHistorySortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+                setHistoryPage(1);
+              }}
+              className="rounded-lg border border-slate-800 bg-[#06090f] px-2 py-1.5 font-mono text-slate-200 hover:border-cyan-400/40"
+            >
+              {historySortDir === "desc" ? "DESC" : "ASC"}
+            </button>
+            <button
+              type="button"
+              disabled={history.length === 0}
+              onClick={() =>
+                downloadCsvFile(
+                  "shadowtrace-file-history.csv",
+                  ["Filename", "Magic Type", "Classification", "Risk Score", "SHA-256", "Created At"],
+                  history.map((h) => [
+                    h.sanitized_filename,
+                    h.magic_type,
+                    h.classification,
+                    h.risk_score,
+                    h.sha256_hash,
+                    h.created_at,
+                  ]),
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#06090f] px-2.5 py-1.5 text-slate-200 hover:border-emerald-400/40 disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-400" />
+              <span>CSV</span>
+            </button>
+          </div>
         </div>
 
         <div className="st-table-scroll mt-4">
