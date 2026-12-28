@@ -39,6 +39,7 @@ from app.schemas.settings import (
 )
 from app.services.audit import record_audit_event
 from app.services.auth_service import ensure_utc
+from app.services.pdf_reporter import generate_tabular_pdf_bytes
 
 router = APIRouter(prefix="/settings", tags=["Workspace & Settings"])
 
@@ -422,6 +423,32 @@ async def remove_workspace_member(
     return MessageResponse(message=f"Removed {target_user.email} from workspace.")
 
 
+def _build_audit_filters(
+    workspace_id: uuid.UUID,
+    *,
+    action: str | None,
+    event_status: str | None,
+    resource_type: str | None,
+    actor: str | None,
+    date_from: datetime | None,
+    date_to: datetime | None,
+) -> list:
+    filters = [AuditLog.workspace_id == workspace_id]
+    if action and action.strip():
+        filters.append(AuditLog.action.ilike(f"%{action.strip()}%"))
+    if event_status is not None:
+        filters.append(AuditLog.status == event_status)
+    if resource_type and resource_type.strip():
+        filters.append(AuditLog.resource_type.ilike(f"%{resource_type.strip()}%"))
+    if actor and actor.strip():
+        filters.append(User.email.ilike(f"%{actor.strip()}%"))
+    if date_from is not None:
+        filters.append(AuditLog.created_at >= ensure_utc(date_from))
+    if date_to is not None:
+        filters.append(AuditLog.created_at <= ensure_utc(date_to))
+    return filters
+
+
 @router.get(
     "/audit-logs",
     response_model=AuditLogListResponse,
@@ -434,18 +461,34 @@ async def get_audit_logs(
     event_status: Literal["success", "failure", "denied"] | None = Query(
         default=None, alias="status"
     ),
+    resource_type: str | None = Query(default=None, max_length=64),
+    actor: str | None = Query(default=None, max_length=120),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
     auth: AuthContext = Depends(require_role("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> AuditLogListResponse:
     """Return paginated, workspace-isolated append-only audit events."""
-    filters = [AuditLog.workspace_id == auth.workspace.id]
-    if action and action.strip():
-        filters.append(AuditLog.action.ilike(f"%{action.strip()}%"))
-    if event_status is not None:
-        filters.append(AuditLog.status == event_status)
+    filters = _build_audit_filters(
+        auth.workspace.id,
+        action=action,
+        event_status=event_status,
+        resource_type=resource_type,
+        actor=actor,
+        date_from=date_from,
+        date_to=date_to,
+    )
 
     total_items = int(
-        (await db.scalar(select(func.count(AuditLog.id)).where(*filters))) or 0
+        (
+            await db.scalar(
+                select(func.count(AuditLog.id))
+                .select_from(AuditLog)
+                .outerjoin(User, AuditLog.actor_user_id == User.id)
+                .where(*filters)
+            )
+        )
+        or 0
     )
     total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
     offset = (page - 1) * page_size
@@ -492,24 +535,32 @@ async def get_audit_logs(
 
 @router.get(
     "/audit-logs/export",
-    summary="Export workspace security audit logs as formula-safe CSV or JSON (owner/admin only)",
+    summary="Export workspace security audit logs as formula-safe CSV, JSON, or PDF (owner/admin only)",
 )
 async def export_audit_logs(
     request: Request,
-    format: Literal["csv", "json"] = Query(default="csv"),
+    format: Literal["csv", "json", "pdf"] = Query(default="csv"),
     action: str | None = Query(default=None, max_length=100),
     event_status: Literal["success", "failure", "denied"] | None = Query(
         default=None, alias="status"
     ),
+    resource_type: str | None = Query(default=None, max_length=64),
+    actor: str | None = Query(default=None, max_length=120),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
     auth: AuthContext = Depends(require_role("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    """Export filtered workspace audit logs with spreadsheet formula neutralization."""
-    filters = [AuditLog.workspace_id == auth.workspace.id]
-    if action and action.strip():
-        filters.append(AuditLog.action.ilike(f"%{action.strip()}%"))
-    if event_status is not None:
-        filters.append(AuditLog.status == event_status)
+    """Export filtered workspace audit logs with spreadsheet formula neutralization or PDF."""
+    filters = _build_audit_filters(
+        auth.workspace.id,
+        action=action,
+        event_status=event_status,
+        resource_type=resource_type,
+        actor=actor,
+        date_from=date_from,
+        date_to=date_to,
+    )
 
     rows = (
         await db.execute(
@@ -532,6 +583,33 @@ async def export_audit_logs(
         details={"format": format, "count": len(rows)},
     )
     await db.commit()
+
+    if format == "pdf":
+        pdf_bytes = generate_tabular_pdf_bytes(
+            title=f"ShadowTrace Security Audit Ledger — {auth.workspace.name}",
+            subtitle=(
+                f"Exported by {auth.user.email} · {len(rows)} event(s) · "
+                f"{datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}"
+            ),
+            headers=["Timestamp (UTC)", "Action", "Actor", "Resource", "Status", "IP"],
+            rows=[
+                [
+                    ensure_utc(log.created_at).strftime("%Y-%m-%d %H:%M:%S"),
+                    log.action,
+                    actor_email or "system",
+                    log.resource_type,
+                    log.status.upper(),
+                    log.ip_address or "—",
+                ]
+                for log, actor_email in rows[:250]
+            ],
+            col_widths_mm=[34, 40, 42, 26, 18, 22],
+        )
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": 'attachment; filename="shadowtrace-audit-logs.pdf"'},
+        )
 
     if format == "json":
         payload = [

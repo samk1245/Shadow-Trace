@@ -119,8 +119,35 @@ class DashboardIncidentPreview(BaseModel):
     created_at: datetime
 
 
+class OperatorActivityItem(BaseModel):
+    user_id: uuid.UUID
+    full_name: str
+    email: str
+    scan_count: int
+
+
+class EngagementMetrics(BaseModel):
+    total_scans_in_window: int = 0
+    previous_window_scans: int = 0
+    activity_delta_pct: float = 0.0
+    active_operators_in_window: int = 0
+    total_workspace_members: int = 0
+    avg_risk_score: float = 0.0
+    flagged_verdict_rate_pct: float = 0.0
+    resolution_rate_pct: float = 0.0
+    scans_per_operator: list[OperatorActivityItem] = Field(default_factory=list)
+
+
+class EventDistributionItem(BaseModel):
+    category: str
+    label: str
+    count: int
+
+
 class DashboardOverviewResponse(BaseModel):
     workspace_id: uuid.UUID
+    window_start: str | None = None
+    window_end: str | None = None
     posture_score: int = Field(ge=0, le=100)
     posture_grade: Literal["Strong", "Guarded", "Elevated", "Critical"]
     posture_factors: list[str]
@@ -128,6 +155,8 @@ class DashboardOverviewResponse(BaseModel):
     classification_totals: ClassificationBreakdown
     severity_distribution: SeverityBreakdown
     activity_trend: list[ActivityTrendPoint]
+    event_distribution: list[EventDistributionItem] = Field(default_factory=list)
+    engagement_metrics: EngagementMetrics = Field(default_factory=EngagementMetrics)
     recent_incidents: list[DashboardIncidentPreview]
     recent_iocs: list[ThreatIndicatorItem]
     ml_models: dict[str, Any]
