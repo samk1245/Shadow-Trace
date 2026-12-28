@@ -1,4 +1,3 @@
-import { motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import { memo } from "react";
 
 interface AmbientBackdropProps {
@@ -8,25 +7,15 @@ interface AmbientBackdropProps {
 export const AmbientBackdrop = memo(function AmbientBackdrop({
   intensity = "workspace",
 }: AmbientBackdropProps) {
-  const prefersReduced = useReducedMotion();
-  const { scrollY } = useScroll();
-  const orbY = useTransform(scrollY, [0, 900], [0, intensity === "hero" ? -70 : -32]);
-  const orbY2 = useTransform(scrollY, [0, 900], [0, intensity === "hero" ? 55 : 24]);
-
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-      <div className="st-cyber-grid absolute inset-0 opacity-60" />
-      <motion.div
-        style={{ y: prefersReduced ? 0 : orbY }}
-        className="absolute -top-36 left-[-8%] h-[380px] w-[380px] rounded-full bg-emerald-500/[0.04] blur-[120px]"
+      <div
+        className={
+          intensity === "hero"
+            ? "st-cyber-grid absolute inset-0 opacity-45"
+            : "st-cyber-grid absolute inset-0 opacity-25"
+        }
       />
-      <motion.div
-        style={{ y: prefersReduced ? 0 : orbY2 }}
-        className="absolute top-[16%] right-[-10%] h-[320px] w-[320px] rounded-full bg-cyan-500/[0.03] blur-[120px]"
-      />
-      {intensity === "hero" ? (
-        <div className="absolute bottom-[-12%] left-[35%] h-[280px] w-[360px] rounded-full bg-orange-500/[0.035] blur-[130px]" />
-      ) : null}
     </div>
   );
 });

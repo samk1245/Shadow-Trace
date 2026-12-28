@@ -110,15 +110,15 @@ export const Sidebar = memo(function Sidebar({
                   {isActive ? (
                     <motion.span
                       layoutId={prefersReduced ? undefined : `${layoutNamespace}-active-bg`}
-                      transition={{ type: "spring", stiffness: 360, damping: 32 }}
-                      className="absolute inset-0 rounded-lg border border-emerald-500/30 bg-gradient-to-r from-emerald-500/14 via-emerald-500/7 to-cyan-500/5"
+                      transition={{ type: "spring", stiffness: 380, damping: 34 }}
+                      className="absolute inset-0 rounded-lg border border-emerald-500/25 bg-emerald-500/10"
                     />
                   ) : null}
 
                   {isActive ? (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1.5 bottom-1.5 left-0 z-10 w-0.5 rounded-r-full bg-gradient-to-b from-emerald-400 via-lime-400 to-cyan-400"
+                      className="absolute top-1.5 bottom-1.5 left-0 z-10 w-0.5 rounded-r-full bg-emerald-400"
                     />
                   ) : null}
 
@@ -133,7 +133,7 @@ export const Sidebar = memo(function Sidebar({
                     <span className="relative z-10 flex min-w-0 flex-1 items-center justify-between gap-2">
                       <span className="truncate">{section.label}</span>
                       {isActive ? (
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
                       ) : null}
                     </span>
                   ) : null}

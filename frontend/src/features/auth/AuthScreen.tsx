@@ -1,4 +1,4 @@
-import { motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
   ArrowDown,
@@ -18,13 +18,11 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
-import { Suspense, lazy, useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Footer } from "../../components/layout/Footer";
 import { AmbientBackdrop } from "../../components/ui/AmbientBackdrop";
 import {
-  KineticTicker,
   ScrollReveal,
-  SlidingPhrases,
   TextReveal,
 } from "../../components/ui/AnimatedText";
 import { Badge } from "../../components/ui/Badge";
@@ -35,8 +33,6 @@ import { ApiClientError, authApi } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import type { AccountType, AuthResponse } from "../../types/auth";
 import type { HealthResponse, ReadinessResponse } from "../../types/system";
-
-const HeroScene3D = lazy(() => import("./HeroScene3D"));
 
 interface AuthScreenProps {
   health: HealthResponse | null;
@@ -109,16 +105,6 @@ const CAPABILITY_DOSSIERS = [
       "Audit-logged ReportLab PDF executive posture & incident briefs.",
     ],
   },
-];
-
-const TICKER_ITEMS: Array<{ label: string; tone: "emerald" | "lime" | "cyan" | "orange" }> = [
-  { label: "SSRF Redirect Guard", tone: "emerald" },
-  { label: "Zero-Execution Quarantine", tone: "cyan" },
-  { label: "XGBoost URL Scoring", tone: "lime" },
-  { label: "Isolation Forest Auth ML", tone: "orange" },
-  { label: "RFC-5322 & EML Forensics", tone: "cyan" },
-  { label: "3D Threat Relationship Graph", tone: "emerald" },
-  { label: "ReportLab Sanitized PDFs", tone: "lime" },
 ];
 
 interface AuthFormPanelProps {
@@ -365,7 +351,7 @@ function AuthFormPanel({ backendReady, onAuthenticated }: AuthFormPanelProps) {
         <button
           type="submit"
           disabled={submitting || backendReady === false}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_10px_28px_-10px_rgba(16,185,129,0.6)] transition hover:bg-emerald-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
         >
           <KeyRound className="h-4 w-4" />
           <span>
@@ -393,23 +379,6 @@ export function AuthScreen({
   onAuthenticated,
 }: AuthScreenProps) {
   const prefersReduced = useReducedMotion();
-  const { scrollY } = useScroll();
-  const heroShift = useTransform(scrollY, [0, 500], [0, prefersReduced ? 0 : -24]);
-  const [webglReady, setWebglReady] = useState(false);
-
-  useEffect(() => {
-    if (prefersReduced || typeof document === "undefined") {
-      return;
-    }
-    try {
-      const probe = document.createElement("canvas");
-      if (probe.getContext("webgl2") || probe.getContext("webgl")) {
-        setWebglReady(true);
-      }
-    } catch {
-      setWebglReady(false);
-    }
-  }, [prefersReduced]);
 
   const backendReady = systemError ? false : readiness ? readiness.status === "ready" : null;
 
@@ -506,15 +475,9 @@ export function AuthScreen({
       </header>
 
       <main className="relative z-10">
-        {/* Cinematic Hero Band */}
+        {/* Restrained Command Entry Band */}
         <section className="relative overflow-hidden border-b border-slate-800/70">
-          {webglReady && !prefersReduced ? (
-            <Suspense fallback={null}>
-              <HeroScene3D />
-            </Suspense>
-          ) : null}
-
-          <div className="relative z-10 mx-auto max-w-7xl px-4 pt-10 pb-12 sm:px-6 lg:px-8 lg:pt-16 lg:pb-16">
+          <div className="relative z-10 mx-auto max-w-7xl px-4 pt-10 pb-12 sm:px-6 lg:px-8 lg:pt-14 lg:pb-16">
             {systemError ? (
               <div className="mb-8">
                 <StatusBanner
@@ -534,96 +497,59 @@ export function AuthScreen({
             ) : null}
 
             <div className="grid gap-10 lg:grid-cols-12 lg:items-center lg:gap-12">
-              {/* Left: Editorial Hero Typography & Telemetry Strip */}
-              <motion.div style={{ y: heroShift }} className="min-w-0 space-y-7 lg:col-span-7">
-                <motion.div
-                  initial={prefersReduced ? false : { opacity: 0, x: -14 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                  className="inline-flex items-center gap-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-slate-400"
-                >
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" />
+              {/* Left: Authoritative Product Overview & Telemetry Strip */}
+              <motion.div
+                initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                className="min-w-0 space-y-6 lg:col-span-7"
+              >
+                <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   <span>
                     {health
                       ? `SHADOWTRACE v${health.version} · ${health.environment.toUpperCase()}`
                       : "DEFENSIVE CYBER-INTELLIGENCE PLATFORM"}
                   </span>
-                </motion.div>
+                </div>
 
                 <div className="space-y-4">
-                  <h2 className="font-[var(--font-display)] text-4xl leading-[1.04] font-extrabold tracking-tight text-slate-50 sm:text-5xl lg:text-[56px]">
+                  <h2 className="font-[var(--font-display)] text-3xl leading-[1.12] font-bold tracking-tight text-slate-50 sm:text-4xl lg:text-[42px]">
                     <TextReveal
                       as="span"
-                      text="Autonomous Threat"
-                      variant="word-slide"
-                      staggerMs={55}
+                      text="Threat Intelligence & Security Operations, Grounded in Evidence."
+                      variant="slide-right"
                       className="block"
                     />
-                    <TextReveal
-                      as="span"
-                      text="Intelligence,"
-                      variant="word-slide"
-                      accent="emerald-lime"
-                      staggerMs={70}
-                      className="block"
-                    />
-                    <span className="block">
-                      <TextReveal
-                        as="span"
-                        text="Grounded in"
-                        variant="word-slide"
-                        staggerMs={65}
-                        className="text-slate-100"
-                      />{" "}
-                      <TextReveal
-                        as="span"
-                        text="Evidence."
-                        variant="word-slide"
-                        accent="ember"
-                        staggerMs={80}
-                      />
-                    </span>
                   </h2>
 
-                  <div className="flex items-center gap-2.5 font-mono text-xs text-cyan-300 sm:text-sm">
-                    <span className="text-emerald-400">&gt;</span>
-                    <SlidingPhrases
-                      phrases={[
-                        "SSRF-Guarded URL & Redirect Telemetry",
-                        "Zero-Execution File Hash & Entropy Quarantine",
-                        "Isolation Forest Login Anomaly Scoring",
-                        "Cross-Module 3D IOC Graph & ReportLab PDFs",
-                      ]}
-                    />
-                  </div>
-
                   <p className="max-w-xl text-sm leading-relaxed text-slate-400 sm:text-[15px]">
-                    Inspect suspicious URLs, binaries, emails, and authentication logs in one
-                    workspace-isolated security platform with strict provenance separation.
+                    Investigate suspicious URLs, binaries, RFC-5322 emails, and authentication logs
+                    inside one workspace-isolated platform with explainable ML, cross-module IOC
+                    correlation, and audit-logged PDF/CSV reporting.
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3.5">
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={() => scrollToElement("auth-console", true)}
-                    className="group inline-flex items-center gap-2.5 rounded-lg bg-gradient-to-r from-emerald-400 via-lime-400 to-cyan-400 px-5 py-3 text-xs font-bold tracking-wide text-slate-950 shadow-[0_14px_34px_-12px_rgba(16,185,129,0.65)] transition hover:brightness-105 active:scale-[0.98]"
+                    className="group inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-semibold tracking-wide text-slate-950 transition hover:bg-emerald-400 active:scale-[0.98]"
                   >
                     <span>Launch Console</span>
-                    <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => scrollToElement("capabilities-showcase")}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-[#080d14]/90 px-4 py-3 text-xs font-medium text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-[#0d121a] px-4 py-2.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:text-white active:scale-[0.98]"
                   >
-                    <span>Explore Architecture</span>
+                    <span>Inspect Architecture</span>
                     <ArrowDown className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
-                {/* Architectural Telemetry Hairline Strip (replaces generic floating boxes) */}
                 <div className="grid grid-cols-3 divide-x divide-slate-800/90 border-t border-slate-800/80 pt-5">
                   <div className="pr-4">
                     <p className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
@@ -645,7 +571,7 @@ export function AuthScreen({
                     <p className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
                       Access Control
                     </p>
-                    <p className="mt-1 font-mono text-xs font-semibold text-orange-300">
+                    <p className="mt-1 font-mono text-xs font-semibold text-slate-200">
                       4-Tier RBAC
                     </p>
                   </div>
@@ -655,20 +581,13 @@ export function AuthScreen({
               {/* Right: Zero-Trust Authentication Console */}
               <motion.div
                 id="auth-console"
-                initial={prefersReduced ? false : { opacity: 0, y: 18, scale: 0.985 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.5, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+                initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.38, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
                 className="min-w-0 lg:col-span-5"
               >
                 <AuthFormPanel backendReady={backendReady} onAuthenticated={onAuthenticated} />
               </motion.div>
-            </div>
-          </div>
-
-          {/* Smooth Kinetic Ticker Transition */}
-          <div className="border-t border-slate-800/60 bg-[#06090f]/85 px-4 py-1.5 sm:px-6 lg:px-8">
-            <div className="mx-auto max-w-7xl">
-              <KineticTicker items={TICKER_ITEMS} />
             </div>
           </div>
         </section>
