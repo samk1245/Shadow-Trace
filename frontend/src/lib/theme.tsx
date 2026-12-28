@@ -75,15 +75,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
+const FALLBACK_THEME_CONTEXT: ThemeContextValue = {
+  theme: "dark",
+  setTheme: () => undefined,
+  toggleTheme: () => undefined,
+};
+
 export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);
-  if (!ctx) {
-    // Safe fallback for isolated tests rendering sub-components without ThemeProvider
-    return {
-      theme: "dark",
-      setTheme: () => undefined,
-      toggleTheme: () => undefined,
-    };
-  }
-  return ctx;
+  return ctx ?? FALLBACK_THEME_CONTEXT;
 }

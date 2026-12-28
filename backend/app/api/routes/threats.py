@@ -638,7 +638,10 @@ async def export_threat_indicators(
     q: str | None = Query(default=None, max_length=256),
     ioc_type: Literal["url", "domain", "ip", "sha256", "email"] | None = Query(default=None),
     severity: Literal["low", "medium", "high", "critical"] | None = Query(default=None),
+    source: Literal["ml_prediction", "static_heuristic", "external_intel", "manual_ioc"] | None = Query(default=None),
     confirmed_only: bool = Query(default=False),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
@@ -648,10 +651,10 @@ async def export_threat_indicators(
         q=q,
         ioc_type=ioc_type,
         severity=severity,
-        source=None,
+        source=source,
         confirmed_only=confirmed_only,
-        date_from=None,
-        date_to=None,
+        date_from=date_from,
+        date_to=date_to,
     )
     rows = (
         await db.scalars(

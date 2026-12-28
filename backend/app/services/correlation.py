@@ -128,7 +128,11 @@ async def _upsert_incident_with_links(
         updated = True
 
     links_created = 0
+    seen_indicator_ids: set[uuid.UUID] = set()
     for indicator, link_reason in indicator_links:
+        if indicator.id in seen_indicator_ids:
+            continue
+        seen_indicator_ids.add(indicator.id)
         link_exists = await db.scalar(
             select(IncidentIndicatorLink).where(
                 IncidentIndicatorLink.incident_id == incident.id,
@@ -290,16 +294,17 @@ async def correlate_workspace_threats(
     domain_emails: dict[str, list[EmailAnalysis]] = {}
     for em in email_rows:
         if em.classification in {"suspicious", "malicious"}:
+            em_domains: set[str] = set()
             if em.sender_email and "@" in em.sender_email:
-                s_dom = extract_registered_domain(em.sender_email.rsplit("@", 1)[1])[0]
-                domain_emails.setdefault(s_dom, []).append(em)
+                em_domains.add(extract_registered_domain(em.sender_email.rsplit("@", 1)[1])[0])
             for link in em.extracted_urls or []:
                 try:
                     host = link.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0]
-                    reg_dom = extract_registered_domain(host)[0]
-                    domain_emails.setdefault(reg_dom, []).append(em)
+                    em_domains.add(extract_registered_domain(host)[0])
                 except Exception:
                     continue
+            for reg_dom in em_domains:
+                domain_emails.setdefault(reg_dom, []).append(em)
 
     all_flagged_domains = set(domain_urls.keys()) | set(domain_emails.keys())
     for dom in all_flagged_domains:

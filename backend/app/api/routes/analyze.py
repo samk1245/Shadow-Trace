@@ -450,7 +450,8 @@ async def list_email_history(
             or_(
                 EmailAnalysis.subject.ilike(needle),
                 EmailAnalysis.sender_email.ilike(needle),
-                EmailAnalysis.sender_domain.ilike(needle),
+                EmailAnalysis.sender_display_name.ilike(needle),
+                EmailAnalysis.reply_to_email.ilike(needle),
             )
         )
 

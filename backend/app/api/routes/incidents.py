@@ -88,6 +88,8 @@ async def list_incidents(
     ),
     severity: Literal["low", "medium", "high", "critical"] | None = Query(default=None),
     q: str | None = Query(default=None, max_length=256),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
     sort_by: Literal["created_at", "risk_score", "severity"] = Query(default="created_at"),
     sort_dir: Literal["asc", "desc"] = Query(default="desc"),
     auth: AuthContext = Depends(get_current_auth),
@@ -107,6 +109,10 @@ async def list_incidents(
                 SecurityIncident.description.ilike(needle),
             )
         )
+    if date_from is not None:
+        filters.append(SecurityIncident.created_at >= ensure_utc(date_from))
+    if date_to is not None:
+        filters.append(SecurityIncident.created_at <= ensure_utc(date_to))
 
     total_items = int((await db.scalar(select(func.count(SecurityIncident.id)).where(*filters))) or 0)
     total_pages = math.ceil(total_items / page_size) if total_items > 0 else 0
