@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { RoleName, WorkspaceMembershipSummary, WorkspaceSummary } from "../../types/auth";
+import type { ActivityCategory } from "../../types/intelligence";
 import type { NavSectionDefinition, NavSectionId } from "../../types/navigation";
 import { EvidenceVaultDrawer } from "../investigation/EvidenceVaultDrawer";
 import { AmbientBackdrop } from "../ui/AmbientBackdrop";
@@ -12,6 +13,13 @@ interface AppShellProps {
   currentSection: NavSectionDefinition;
   onSelectSection: (section: NavSectionId) => void;
   onPivotLookup?: (query: string) => void;
+  onOpenRecord?: (
+    module: ActivityCategory,
+    recordId: string,
+    meta?: { title?: string; subtitle?: string; verdict?: string },
+  ) => void;
+  liveTelemetryEnabled?: boolean;
+  notifyMinSeverity?: "info" | "warning" | "high" | "critical";
   sidebarCollapsed: boolean;
   onToggleCollapse: () => void;
   mobileOpen: boolean;
@@ -33,6 +41,9 @@ export function AppShell({
   currentSection,
   onSelectSection,
   onPivotLookup,
+  onOpenRecord,
+  liveTelemetryEnabled,
+  notifyMinSeverity,
   sidebarCollapsed,
   onToggleCollapse,
   mobileOpen,
@@ -72,6 +83,9 @@ export function AppShell({
           currentSection={currentSection}
           onSelectSection={onSelectSection}
           onPivotLookup={onPivotLookup}
+          onOpenRecord={onOpenRecord}
+          liveTelemetryEnabled={liveTelemetryEnabled}
+          notifyMinSeverity={notifyMinSeverity}
           backendHealthy={backendHealthy}
           isLoading={isLoading}
           onRefresh={onRefresh}

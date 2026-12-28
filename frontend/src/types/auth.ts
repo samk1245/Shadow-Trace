@@ -124,3 +124,39 @@ export interface AuditLogListResponse {
   items: AuditLogItem[];
   pagination: PaginationMeta;
 }
+
+export type DashboardWidgetId =
+  | "kpi_strip"
+  | "activity_trends"
+  | "engagement_distribution"
+  | "verdict_launchpad"
+  | "recent_activity"
+  | "recent_records";
+
+export interface DashboardWidgetPreference {
+  id: DashboardWidgetId;
+  label: string;
+  enabled: boolean;
+}
+
+export interface UserPreferencesResponse {
+  job_title: string | null;
+  timezone: string;
+  theme: "dark" | "light";
+  default_dashboard_days: 7 | 14 | 30 | 90;
+  live_telemetry_enabled: boolean;
+  notify_min_severity: "info" | "warning" | "high" | "critical";
+  compact_tables: boolean;
+  dashboard_widgets: DashboardWidgetPreference[];
+}
+
+export interface UserPreferencesUpdateRequest {
+  job_title?: string | null;
+  timezone?: string;
+  theme?: "dark" | "light";
+  default_dashboard_days?: 7 | 14 | 30 | 90;
+  live_telemetry_enabled?: boolean;
+  notify_min_severity?: "info" | "warning" | "high" | "critical";
+  compact_tables?: boolean;
+  dashboard_widgets?: DashboardWidgetPreference[];
+}

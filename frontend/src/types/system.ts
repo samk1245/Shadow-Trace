@@ -37,3 +37,58 @@ export interface ArchitectureStatusResponse {
   security_controls: string[];
   modules: ModulePhaseStatus[];
 }
+
+export interface RecordedApiErrorItem {
+  timestamp: string;
+  request_id: string | null;
+  method: string;
+  path: string;
+  status_code: number;
+  latency_ms: number;
+}
+
+export interface SystemHealthMetricsResponse {
+  status: "healthy" | "degraded";
+  environment: string;
+  version: string;
+  database: {
+    status: "healthy" | "unhealthy";
+    driver: string | null;
+    latency_ms: number;
+    detail: string | null;
+  };
+  redis: {
+    status: "healthy" | "unhealthy" | "not_configured";
+    detail: string | null;
+  };
+  ml_models: Record<string, unknown>;
+  worker: {
+    enabled: boolean;
+    running: boolean;
+    sweeps_completed: number;
+    last_sweep_at?: string | null;
+    last_error?: string | null;
+  };
+  telemetry: {
+    started_at: string;
+    uptime_seconds: number;
+    total_requests: number;
+    status_breakdown: {
+      "2xx": number;
+      "3xx": number;
+      "4xx": number;
+      "5xx": number;
+    };
+    error_rate_pct: number;
+    server_error_rate_pct: number;
+    latency_ms: {
+      avg: number;
+      p50: number;
+      p95: number;
+      sample_count: number;
+    };
+    recent_errors_accessible: boolean;
+    recent_errors: RecordedApiErrorItem[];
+  };
+  timestamp: string;
+}

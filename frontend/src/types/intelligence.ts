@@ -97,8 +97,35 @@ export interface DashboardIncidentPreview {
   created_at: string;
 }
 
+export interface OperatorActivityItem {
+  user_id: string;
+  full_name: string;
+  email: string;
+  scan_count: number;
+}
+
+export interface EngagementMetrics {
+  total_scans_in_window: number;
+  previous_window_scans: number;
+  activity_delta_pct: number;
+  active_operators_in_window: number;
+  total_workspace_members: number;
+  avg_risk_score: number;
+  flagged_verdict_rate_pct: number;
+  resolution_rate_pct: number;
+  scans_per_operator: OperatorActivityItem[];
+}
+
+export interface EventDistributionItem {
+  category: string;
+  label: string;
+  count: number;
+}
+
 export interface DashboardOverviewResponse {
   workspace_id: string;
+  window_start?: string | null;
+  window_end?: string | null;
   posture_score: number;
   posture_grade: "Strong" | "Guarded" | "Elevated" | "Critical";
   posture_factors: string[];
@@ -106,6 +133,8 @@ export interface DashboardOverviewResponse {
   classification_totals: ClassificationBreakdown;
   severity_distribution: SeverityBreakdown;
   activity_trend: ActivityTrendPoint[];
+  event_distribution?: EventDistributionItem[];
+  engagement_metrics?: EngagementMetrics;
   recent_incidents: DashboardIncidentPreview[];
   recent_iocs: ThreatIndicatorItem[];
   ml_models: MlModelsTelemetryResponse;
@@ -229,5 +258,74 @@ export interface ThreatBulkImportResponse {
 export interface AssistantGroundingTarget {
   contextType: "workspace" | "url" | "file" | "email" | "login" | "incident";
   contextId?: string;
+  nonce: number;
+}
+
+export type ActivityCategory = "url" | "file" | "email" | "login" | "ioc" | "incident" | "audit";
+export type RecentEntityType = "url" | "file" | "email" | "login" | "ioc" | "incident";
+export type ActivityRiskLevel = "high" | "medium" | "low" | "info";
+
+export interface ActivityEventItem {
+  id: string;
+  entity_type: ActivityCategory;
+  entity_id: string;
+  title: string;
+  detail: string;
+  verdict_or_severity: string;
+  risk_level: ActivityRiskLevel;
+  actor_email: string | null;
+  timestamp: string;
+}
+
+export interface ActivityFeedResponse {
+  items: ActivityEventItem[];
+  counts_by_category: Record<string, number>;
+  pagination: PaginationMeta;
+}
+
+export interface RecentRecordItem {
+  id: string;
+  entity_type: RecentEntityType;
+  entity_id: string;
+  title: string;
+  subtitle: string;
+  verdict_or_severity: string;
+  accessed_at: string;
+}
+
+export interface RecentRecordListResponse {
+  items: RecentRecordItem[];
+}
+
+export interface GlobalSearchMatch {
+  module: ActivityCategory;
+  record_id: string;
+  title: string;
+  subtitle: string;
+  verdict_or_severity: string;
+  timestamp: string;
+}
+
+export interface GlobalSearchResponse {
+  query: string;
+  total_matches: number;
+  matches_by_module: Record<string, number>;
+  matches: GlobalSearchMatch[];
+}
+
+export interface SearchHistoryItem {
+  id: string;
+  query: string;
+  scope: string;
+  result_count: number;
+  created_at: string;
+}
+
+export interface SearchHistoryListResponse {
+  items: SearchHistoryItem[];
+}
+
+export interface RecordFocusTarget {
+  id: string;
   nonce: number;
 }

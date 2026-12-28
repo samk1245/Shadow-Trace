@@ -15,21 +15,31 @@ import type {
   RoleName,
   SessionsListResponse,
   UserMeResponse,
+  UserPreferencesResponse,
+  UserPreferencesUpdateRequest,
   WorkspaceMemberItem,
   WorkspaceSettingsResponse,
   WorkspaceSummary,
 } from "../types/auth";
 import type {
+  ActivityCategory,
+  ActivityFeedResponse,
+  ActivityRiskLevel,
   AssistantChatResponse,
   AssistantHistoryTurn,
   CorrelationRunResponse,
   DashboardOverviewResponse,
+  GlobalSearchResponse,
   IncidentListResponse,
   IncidentStatus,
   IocSource,
   IocType,
   NotificationListResponse,
+  RecentEntityType,
+  RecentRecordItem,
+  RecentRecordListResponse,
   ReportListResponse,
+  SearchHistoryListResponse,
   SecurityIncidentDetail,
   SeverityLevel,
   ThreatBulkImportResponse,
@@ -42,6 +52,7 @@ import type {
   ArchitectureStatusResponse,
   HealthResponse,
   ReadinessResponse,
+  SystemHealthMetricsResponse,
 } from "../types/system";
 import type {
   ThreatClassification,
@@ -125,12 +136,14 @@ export function setSessionExpiredListener(listener: SessionExpiredListener | nul
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly requestId: string | null;
 
-  constructor(message: string, status: number, code = "api_error") {
+  constructor(message: string, status: number, code = "api_error", requestId: string | null = null) {
     super(message);
     this.name = "ApiClientError";
     this.status = status;
     this.code = code;
+    this.requestId = requestId;
   }
 }
 
@@ -268,6 +281,7 @@ async function executeRequestJson<T>(path: string, options: RequestOptions = {})
       error?: {
         message?: string;
         code?: string;
+        request_id?: string | null;
         details?: Array<{ loc?: Array<string | number>; msg?: string }> | Record<string, unknown>;
       };
     } | null;
@@ -284,7 +298,8 @@ async function executeRequestJson<T>(path: string, options: RequestOptions = {})
       }
     }
     const errorCode = errPayload?.error?.code ?? "http_error";
-    throw new ApiClientError(errorMessage, result.status, errorCode);
+    const requestId = errPayload?.error?.request_id ?? null;
+    throw new ApiClientError(errorMessage, result.status, errorCode, requestId);
   }
 
   return result.payload as T;
@@ -352,6 +367,8 @@ export const systemApi = {
       sweeps_completed: number;
       last_sweep_at: string | null;
     }>("/system/workers"),
+  getHealthMetrics: () =>
+    requestJson<SystemHealthMetricsResponse>("/system/health-metrics", { auth: true }),
 };
 
 export const authApi = {
@@ -409,8 +426,17 @@ export const authApi = {
 
   getMe: () => requestJson<UserMeResponse>("/auth/me", { auth: true }),
 
-  updateProfile: (payload: { full_name: string }) =>
+  updateProfile: (payload: { full_name: string; job_title?: string | null; timezone?: string }) =>
     requestJson<UserMeResponse>("/auth/me", {
+      method: "PATCH",
+      auth: true,
+      body: payload,
+    }),
+
+  getPreferences: () => requestJson<UserPreferencesResponse>("/auth/preferences", { auth: true }),
+
+  updatePreferences: (payload: UserPreferencesUpdateRequest) =>
+    requestJson<UserPreferencesResponse>("/auth/preferences", {
       method: "PATCH",
       auth: true,
       body: payload,
@@ -483,6 +509,10 @@ export const settingsApi = {
     pageSize?: number;
     action?: string;
     status?: "success" | "failure" | "denied" | "";
+    resourceType?: string;
+    actor?: string;
+    dateFrom?: string;
+    dateTo?: string;
   }) => {
     const search = new URLSearchParams();
     search.set("page", String(params.page ?? 1));
@@ -493,16 +523,32 @@ export const settingsApi = {
     if (params.status) {
       search.set("status", params.status);
     }
+    if (params.resourceType?.trim()) {
+      search.set("resource_type", params.resourceType.trim());
+    }
+    if (params.actor?.trim()) {
+      search.set("actor", params.actor.trim());
+    }
+    if (params.dateFrom) {
+      search.set("date_from", params.dateFrom);
+    }
+    if (params.dateTo) {
+      search.set("date_to", params.dateTo);
+    }
     return requestJson<AuditLogListResponse>(`/settings/audit-logs?${search.toString()}`, {
       auth: true,
     });
   },
 
   exportAuditLogs: (
-    format: "csv" | "json",
+    format: "csv" | "json" | "pdf",
     params?: {
       action?: string;
       status?: "success" | "failure" | "denied" | "";
+      resourceType?: string;
+      actor?: string;
+      dateFrom?: string;
+      dateTo?: string;
     },
   ) => {
     const search = new URLSearchParams();
@@ -512,6 +558,18 @@ export const settingsApi = {
     }
     if (params?.status) {
       search.set("status", params.status);
+    }
+    if (params?.resourceType?.trim()) {
+      search.set("resource_type", params.resourceType.trim());
+    }
+    if (params?.actor?.trim()) {
+      search.set("actor", params.actor.trim());
+    }
+    if (params?.dateFrom) {
+      search.set("date_from", params.dateFrom);
+    }
+    if (params?.dateTo) {
+      search.set("date_to", params.dateTo);
     }
     return requestBlob(`/settings/audit-logs/export?${search.toString()}`);
   },
@@ -716,11 +774,47 @@ export const loginAnalyzerApi = {
 };
 
 export const dashboardApi = {
-  getOverview: (days = 14) =>
-    requestJson<DashboardOverviewResponse>(
-      days === 14 ? "/dashboard/overview" : `/dashboard/overview?days=${days}`,
+  getOverview: (params?: number | { days?: number; dateFrom?: string; dateTo?: string }) => {
+    const search = new URLSearchParams();
+    if (typeof params === "number") {
+      if (params !== 14) {
+        search.set("days", String(params));
+      }
+    } else if (params) {
+      if (params.days && params.days !== 14) {
+        search.set("days", String(params.days));
+      }
+      if (params.dateFrom) {
+        search.set("date_from", params.dateFrom);
+      }
+      if (params.dateTo) {
+        search.set("date_to", params.dateTo);
+      }
+    }
+    const qs = search.toString();
+    return requestJson<DashboardOverviewResponse>(
+      qs ? `/dashboard/overview?${qs}` : "/dashboard/overview",
       { auth: true },
-    ),
+    );
+  },
+
+  exportAnalytics: (
+    format: "csv" | "pdf",
+    params?: { days?: number; dateFrom?: string; dateTo?: string },
+  ) => {
+    const search = new URLSearchParams();
+    search.set("format", format);
+    if (params?.days) {
+      search.set("days", String(params.days));
+    }
+    if (params?.dateFrom) {
+      search.set("date_from", params.dateFrom);
+    }
+    if (params?.dateTo) {
+      search.set("date_to", params.dateTo);
+    }
+    return requestBlob(`/dashboard/export?${search.toString()}`);
+  },
 };
 
 export const threatsApi = {
@@ -732,6 +826,8 @@ export const threatsApi = {
     severity?: SeverityLevel | "";
     source?: IocSource | "";
     confirmedOnly?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
     sortBy?: "last_seen_at" | "severity" | "confidence" | "ioc_value";
     sortDir?: "asc" | "desc";
   }) => {
@@ -752,6 +848,12 @@ export const threatsApi = {
     }
     if (params?.confirmedOnly) {
       search.set("confirmed_only", "true");
+    }
+    if (params?.dateFrom) {
+      search.set("date_from", params.dateFrom);
+    }
+    if (params?.dateTo) {
+      search.set("date_to", params.dateTo);
     }
     if (params?.sortBy) {
       search.set("sort_by", params.sortBy);
@@ -806,7 +908,10 @@ export const threatsApi = {
     q?: string;
     iocType?: IocType | "";
     severity?: SeverityLevel | "";
+    source?: IocSource | "";
     confirmedOnly?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
   }) => {
     const search = new URLSearchParams();
     search.set("format", params?.format ?? "csv");
@@ -819,8 +924,17 @@ export const threatsApi = {
     if (params?.severity) {
       search.set("severity", params.severity);
     }
+    if (params?.source) {
+      search.set("source", params.source);
+    }
     if (params?.confirmedOnly) {
       search.set("confirmed_only", "true");
+    }
+    if (params?.dateFrom) {
+      search.set("date_from", params.dateFrom);
+    }
+    if (params?.dateTo) {
+      search.set("date_to", params.dateTo);
     }
     return requestBlob(`/threats/export?${search.toString()}`);
   },
@@ -861,6 +975,8 @@ export const incidentsApi = {
     status?: IncidentStatus | "";
     severity?: SeverityLevel | "";
     q?: string;
+    dateFrom?: string;
+    dateTo?: string;
     sortBy?: "created_at" | "risk_score" | "severity";
     sortDir?: "asc" | "desc";
   }) => {
@@ -875,6 +991,12 @@ export const incidentsApi = {
     }
     if (params?.q?.trim()) {
       search.set("q", params.q.trim());
+    }
+    if (params?.dateFrom) {
+      search.set("date_from", params.dateFrom);
+    }
+    if (params?.dateTo) {
+      search.set("date_to", params.dateTo);
     }
     if (params?.sortBy) {
       search.set("sort_by", params.sortBy);
@@ -942,10 +1064,22 @@ export const reportsApi = {
 };
 
 export const notificationsApi = {
-  list: (unreadOnly = false) =>
-    requestJson<NotificationListResponse>(`/notifications?unread_only=${unreadOnly}`, {
+  list: (
+    unreadOnly = false,
+    filters?: { severity?: "info" | "warning" | "high" | "critical" | ""; category?: string },
+  ) => {
+    const search = new URLSearchParams();
+    search.set("unread_only", String(unreadOnly));
+    if (filters?.severity) {
+      search.set("severity", filters.severity);
+    }
+    if (filters?.category?.trim()) {
+      search.set("category", filters.category.trim());
+    }
+    return requestJson<NotificationListResponse>(`/notifications?${search.toString()}`, {
       auth: true,
-    }),
+    });
+  },
   markRead: (notificationId: string) =>
     requestJson(`/notifications/${notificationId}/read`, {
       method: "PATCH",
@@ -956,8 +1090,199 @@ export const notificationsApi = {
       method: "POST",
       auth: true,
     }),
+  clearRead: () =>
+    requestJson<{ message: string }>("/notifications/read", {
+      method: "DELETE",
+      auth: true,
+    }),
   dismiss: (notificationId: string) =>
     requestJson<{ message: string }>(`/notifications/${notificationId}`, {
+      method: "DELETE",
+      auth: true,
+    }),
+  subscribeStream(
+    onPayload: (payload: NotificationListResponse) => void,
+    onError?: () => void,
+  ): () => void {
+    const controller = new AbortController();
+    const headers = {
+      Accept: "text/event-stream",
+      ...buildAuthHeaders(true),
+    };
+
+    void (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/notifications/stream?poll_interval_seconds=8`, {
+          method: "GET",
+          headers,
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) {
+          onError?.();
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (!controller.signal.aborted) {
+          const { done, value } = await reader.read();
+          if (done) {
+            break;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() ?? "";
+          for (const frame of frames) {
+            const dataLine = frame
+              .split("\n")
+              .find((line) => line.startsWith("data:"));
+            if (dataLine) {
+              try {
+                const parsed = JSON.parse(dataLine.slice(5).trim()) as NotificationListResponse;
+                if (Array.isArray(parsed.items)) {
+                  onPayload(parsed);
+                }
+              } catch {
+                // Ignore malformed keepalive frames
+              }
+            }
+          }
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          onError?.();
+        }
+      }
+    })();
+
+    return () => controller.abort();
+  },
+};
+
+export const activityApi = {
+  list: (params?: {
+    page?: number;
+    pageSize?: number;
+    q?: string;
+    category?: ActivityCategory | "";
+    riskLevel?: ActivityRiskLevel | "";
+    dateFrom?: string;
+    dateTo?: string;
+    sortDir?: "asc" | "desc";
+  }) => {
+    const search = new URLSearchParams();
+    search.set("page", String(params?.page ?? 1));
+    search.set("page_size", String(params?.pageSize ?? 20));
+    if (params?.q?.trim()) {
+      search.set("q", params.q.trim());
+    }
+    if (params?.category) {
+      search.set("category", params.category);
+    }
+    if (params?.riskLevel) {
+      search.set("risk_level", params.riskLevel);
+    }
+    if (params?.dateFrom) {
+      search.set("date_from", params.dateFrom);
+    }
+    if (params?.dateTo) {
+      search.set("date_to", params.dateTo);
+    }
+    if (params?.sortDir) {
+      search.set("sort_dir", params.sortDir);
+    }
+    return requestJson<ActivityFeedResponse>(`/activity?${search.toString()}`, { auth: true });
+  },
+
+  exportBlob: (
+    format: "csv" | "json" | "pdf",
+    params?: {
+      q?: string;
+      category?: ActivityCategory | "";
+      riskLevel?: ActivityRiskLevel | "";
+      dateFrom?: string;
+      dateTo?: string;
+      sortDir?: "asc" | "desc";
+    },
+  ) => {
+    const search = new URLSearchParams();
+    search.set("format", format);
+    if (params?.q?.trim()) {
+      search.set("q", params.q.trim());
+    }
+    if (params?.category) {
+      search.set("category", params.category);
+    }
+    if (params?.riskLevel) {
+      search.set("risk_level", params.riskLevel);
+    }
+    if (params?.dateFrom) {
+      search.set("date_from", params.dateFrom);
+    }
+    if (params?.dateTo) {
+      search.set("date_to", params.dateTo);
+    }
+    if (params?.sortDir) {
+      search.set("sort_dir", params.sortDir);
+    }
+    return requestBlob(`/activity/export?${search.toString()}`);
+  },
+
+  listRecentRecords: (limit = 12) =>
+    requestJson<RecentRecordListResponse>(`/activity/recent-records?limit=${limit}`, {
+      auth: true,
+    }),
+
+  recordRecentAccess: (payload: {
+    entity_type: RecentEntityType;
+    entity_id: string;
+    title: string;
+    subtitle?: string;
+    verdict_or_severity?: string;
+  }) =>
+    requestJson<RecentRecordItem>("/activity/recent-records", {
+      method: "POST",
+      auth: true,
+      body: payload,
+    }),
+
+  clearRecentRecords: () =>
+    requestJson<{ message: string }>("/activity/recent-records", {
+      method: "DELETE",
+      auth: true,
+    }),
+};
+
+export const searchApi = {
+  global: (params: {
+    q: string;
+    limitPerModule?: number;
+    recordHistory?: boolean;
+    scope?: string;
+  }) => {
+    const search = new URLSearchParams();
+    search.set("q", params.q.trim());
+    search.set("limit_per_module", String(params.limitPerModule ?? 6));
+    if (params.recordHistory) {
+      search.set("record_history", "true");
+    }
+    if (params.scope) {
+      search.set("scope", params.scope);
+    }
+    return requestJson<GlobalSearchResponse>(`/search?${search.toString()}`, { auth: true });
+  },
+
+  getHistory: (limit = 10) =>
+    requestJson<SearchHistoryListResponse>(`/search/history?limit=${limit}`, { auth: true }),
+
+  deleteHistoryItem: (entryId: string) =>
+    requestJson<{ message: string }>(`/search/history/${entryId}`, {
+      method: "DELETE",
+      auth: true,
+    }),
+
+  clearHistory: () =>
+    requestJson<{ message: string }>("/search/history", {
       method: "DELETE",
       auth: true,
     }),
