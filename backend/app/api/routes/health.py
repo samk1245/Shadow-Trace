@@ -1,12 +1,14 @@
 """Health, readiness, and platform architecture verification endpoints."""
 
 from datetime import UTC, datetime
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
-from app.api.deps import check_redis_health, get_app_settings
+from app.api.deps import AuthContext, check_redis_health, get_app_settings, get_current_auth
 from app.core.config import Settings
+from app.core.telemetry import RuntimeTelemetryCollector
 from app.db.session import check_database_health
 from app.services.ml_inference import get_ml_models_telemetry
 from app.schemas.common import (
@@ -215,3 +217,64 @@ async def worker_status(request: Request) -> dict[str, Any]:
             "last_error": None,
         }
     return worker.stats.to_dict()
+
+
+@router.get(
+    "/system/health-metrics",
+    summary="Inspect live system health, database latency, error rates, and sanitized API errors",
+)
+async def system_health_metrics(
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    """Return runtime observability metrics; detailed API error ring-buffer is admin/owner only."""
+    db_start = time.perf_counter()
+    db_ok, db_err = await check_database_health(request.app.state.engine)
+    db_latency_ms = round((time.perf_counter() - db_start) * 1000.0, 2)
+
+    redis_status, redis_detail = await check_redis_health(settings)
+    collector: RuntimeTelemetryCollector | None = getattr(request.app.state, "telemetry", None)
+    include_errors = auth.role in {"owner", "admin"}
+    telemetry_snapshot = (
+        collector.snapshot(include_recent_errors=include_errors)
+        if collector is not None
+        else {
+            "started_at": datetime.now(UTC).isoformat(),
+            "uptime_seconds": 0,
+            "total_requests": 0,
+            "status_breakdown": {"2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0},
+            "error_rate_pct": 0.0,
+            "server_error_rate_pct": 0.0,
+            "latency_ms": {"avg": 0.0, "p50": 0.0, "p95": 0.0, "sample_count": 0},
+            "recent_errors_accessible": include_errors,
+            "recent_errors": [],
+        }
+    )
+
+    worker = getattr(request.app.state, "sweep_worker", None)
+    worker_info = (
+        worker.stats.to_dict()
+        if worker is not None
+        else {"enabled": False, "running": False, "sweeps_completed": 0, "last_error": None}
+    )
+
+    return {
+        "status": "healthy" if db_ok and telemetry_snapshot["server_error_rate_pct"] < 5.0 else "degraded",
+        "environment": settings.APP_ENV,
+        "version": settings.APP_VERSION,
+        "database": {
+            "status": "healthy" if db_ok else "unhealthy",
+            "driver": settings.database_driver,
+            "latency_ms": db_latency_ms,
+            "detail": db_err,
+        },
+        "redis": {
+            "status": redis_status,
+            "detail": redis_detail,
+        },
+        "ml_models": get_ml_models_telemetry(),
+        "worker": worker_info,
+        "telemetry": telemetry_snapshot,
+        "timestamp": datetime.now(UTC).isoformat(),
+    }

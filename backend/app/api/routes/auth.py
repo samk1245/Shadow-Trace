@@ -20,10 +20,11 @@ from app.core.auth import (
 )
 from app.core.config import Settings
 from app.core.exceptions import AuthenticationError, AuthorizationError, BadRequestError
-from app.models.auth import UserSession
+from app.models.auth import DEFAULT_DASHBOARD_WIDGETS, UserPreference, UserSession
 from app.schemas.auth import (
     AuthResponse,
     ChangePasswordRequest,
+    DashboardWidgetPreference,
     LoginRequest,
     LogoutRequest,
     MessageResponse,
@@ -33,6 +34,8 @@ from app.schemas.auth import (
     SwitchWorkspaceRequest,
     UpdateProfileRequest,
     UserMeResponse,
+    UserPreferencesResponse,
+    UserPreferencesUpdateRequest,
     UserSummary,
     WorkspaceMembershipSummary,
     WorkspaceSummary,
@@ -203,6 +206,59 @@ async def get_me(
     )
 
 
+async def _get_or_create_preferences(
+    db: AsyncSession, user_id: uuid.UUID
+) -> UserPreference:
+    pref = await db.scalar(select(UserPreference).where(UserPreference.user_id == user_id))
+    if pref is None:
+        pref = UserPreference(
+            user_id=user_id,
+            dashboard_widgets=[dict(item) for item in DEFAULT_DASHBOARD_WIDGETS],
+        )
+        db.add(pref)
+        await db.flush()
+    return pref
+
+
+def _serialize_preferences(pref: UserPreference) -> UserPreferencesResponse:
+    default_by_id = {w["id"]: w for w in DEFAULT_DASHBOARD_WIDGETS}
+    raw_widgets = list(pref.dashboard_widgets or [])
+    normalized: list[DashboardWidgetPreference] = []
+    seen_ids: set[str] = set()
+    for item in raw_widgets:
+        wid = str(item.get("id", ""))
+        if wid in default_by_id and wid not in seen_ids:
+            seen_ids.add(wid)
+            normalized.append(
+                DashboardWidgetPreference(
+                    id=wid,  # type: ignore[arg-type]
+                    label=str(item.get("label") or default_by_id[wid]["label"]),
+                    enabled=bool(item.get("enabled", True)),
+                )
+            )
+    for default_item in DEFAULT_DASHBOARD_WIDGETS:
+        if default_item["id"] not in seen_ids:
+            normalized.append(DashboardWidgetPreference(**default_item))
+
+    days_val = pref.default_dashboard_days if pref.default_dashboard_days in {7, 14, 30, 90} else 14
+    theme_val = pref.theme if pref.theme in {"dark", "light"} else "dark"
+    sev_val = (
+        pref.notify_min_severity
+        if pref.notify_min_severity in {"info", "warning", "high", "critical"}
+        else "info"
+    )
+    return UserPreferencesResponse(
+        job_title=pref.job_title,
+        timezone=pref.timezone or "UTC",
+        theme=theme_val,  # type: ignore[arg-type]
+        default_dashboard_days=days_val,  # type: ignore[arg-type]
+        live_telemetry_enabled=bool(pref.live_telemetry_enabled),
+        notify_min_severity=sev_val,  # type: ignore[arg-type]
+        compact_tables=bool(pref.compact_tables),
+        dashboard_widgets=normalized,
+    )
+
+
 @router.patch(
     "/me",
     response_model=UserMeResponse,
@@ -214,12 +270,25 @@ async def update_me(
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> UserMeResponse:
-    """Update the authenticated user's display name with audit logging."""
+    """Update the authenticated user's profile fields with audit logging."""
     cleaned_name = payload.full_name.strip()
     if len(cleaned_name) < 2:
         raise BadRequestError("Full name must contain at least 2 non-whitespace characters.")
 
     auth.user.full_name = cleaned_name
+    details: dict[str, object] = {"full_name": cleaned_name}
+
+    if payload.job_title is not None or payload.timezone is not None:
+        pref = await _get_or_create_preferences(db, auth.user.id)
+        if payload.job_title is not None:
+            pref.job_title = payload.job_title.strip() or None
+            details["job_title"] = pref.job_title
+        if payload.timezone is not None:
+            tz = payload.timezone.strip()
+            if tz:
+                pref.timezone = tz[:64]
+                details["timezone"] = pref.timezone
+
     await record_audit_event(
         db,
         action="auth.profile_update",
@@ -228,7 +297,7 @@ async def update_me(
         workspace_id=auth.workspace.id,
         resource_type="user",
         resource_id=str(auth.user.id),
-        details={"full_name": cleaned_name},
+        details=details,
         request=request,
     )
     await db.commit()
@@ -248,6 +317,79 @@ async def update_me(
             for member, ws in memberships
         ],
     )
+
+
+@router.get(
+    "/preferences",
+    response_model=UserPreferencesResponse,
+    summary="Retrieve authenticated operator preferences and dashboard widget layout",
+)
+async def get_preferences(
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> UserPreferencesResponse:
+    """Return personalized UI settings, alert thresholds, and dashboard widget order."""
+    pref = await _get_or_create_preferences(db, auth.user.id)
+    await db.commit()
+    return _serialize_preferences(pref)
+
+
+@router.patch(
+    "/preferences",
+    response_model=UserPreferencesResponse,
+    summary="Update authenticated operator preferences and customizable dashboard layout",
+)
+async def update_preferences(
+    payload: UserPreferencesUpdateRequest,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> UserPreferencesResponse:
+    """Persist operator preferences and dashboard widget layout with audit logging."""
+    pref = await _get_or_create_preferences(db, auth.user.id)
+    changed_fields: list[str] = []
+
+    if payload.job_title is not None:
+        pref.job_title = payload.job_title.strip() or None
+        changed_fields.append("job_title")
+    if payload.timezone is not None:
+        tz = payload.timezone.strip()
+        if tz:
+            pref.timezone = tz[:64]
+            changed_fields.append("timezone")
+    if payload.theme is not None:
+        pref.theme = payload.theme
+        changed_fields.append("theme")
+    if payload.default_dashboard_days is not None:
+        pref.default_dashboard_days = payload.default_dashboard_days
+        changed_fields.append("default_dashboard_days")
+    if payload.live_telemetry_enabled is not None:
+        pref.live_telemetry_enabled = payload.live_telemetry_enabled
+        changed_fields.append("live_telemetry_enabled")
+    if payload.notify_min_severity is not None:
+        pref.notify_min_severity = payload.notify_min_severity
+        changed_fields.append("notify_min_severity")
+    if payload.compact_tables is not None:
+        pref.compact_tables = payload.compact_tables
+        changed_fields.append("compact_tables")
+    if payload.dashboard_widgets is not None:
+        pref.dashboard_widgets = [w.model_dump() for w in payload.dashboard_widgets]
+        changed_fields.append("dashboard_widgets")
+
+    await record_audit_event(
+        db,
+        action="auth.preferences_updated",
+        resource_type="user_preference",
+        resource_id=str(pref.id),
+        workspace_id=auth.workspace.id,
+        actor_user_id=auth.user.id,
+        status="success",
+        request=request,
+        details={"changed_fields": changed_fields},
+    )
+    await db.commit()
+    await db.refresh(pref)
+    return _serialize_preferences(pref)
 
 
 @router.post(

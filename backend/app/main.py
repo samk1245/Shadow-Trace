@@ -12,6 +12,7 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.rate_limit import register_rate_limiting
 from app.core.security import RequestContextMiddleware, SecurityHeadersMiddleware
+from app.core.telemetry import RuntimeTelemetryCollector, TelemetryMiddleware
 from app.db.session import create_engine_for_settings, create_session_factory
 from app.workers.correlation_worker import WorkspaceSweepManager
 
@@ -67,6 +68,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.telemetry = RuntimeTelemetryCollector()
 
     register_rate_limiting(app, settings)
     app.add_middleware(
@@ -78,6 +80,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         expose_headers=["X-Request-ID"],
     )
     app.add_middleware(SecurityHeadersMiddleware, is_production=settings.is_production)
+    app.add_middleware(TelemetryMiddleware)
     app.add_middleware(RequestContextMiddleware)
 
     register_exception_handlers(app)

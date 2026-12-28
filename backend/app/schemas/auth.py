@@ -108,6 +108,45 @@ class SessionsListResponse(BaseModel):
 
 class UpdateProfileRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
+    job_title: str | None = Field(default=None, max_length=100)
+    timezone: str | None = Field(default=None, min_length=2, max_length=64)
+
+
+class DashboardWidgetPreference(BaseModel):
+    id: Literal[
+        "kpi_strip",
+        "activity_trends",
+        "engagement_distribution",
+        "verdict_launchpad",
+        "recent_activity",
+        "recent_records",
+    ]
+    label: str = Field(min_length=2, max_length=80)
+    enabled: bool = True
+
+
+class UserPreferencesResponse(BaseModel):
+    job_title: str | None = None
+    timezone: str = "UTC"
+    theme: Literal["dark", "light"] = "dark"
+    default_dashboard_days: Literal[7, 14, 30, 90] = 14
+    live_telemetry_enabled: bool = True
+    notify_min_severity: Literal["info", "warning", "high", "critical"] = "info"
+    compact_tables: bool = False
+    dashboard_widgets: list[DashboardWidgetPreference]
+
+
+class UserPreferencesUpdateRequest(BaseModel):
+    job_title: str | None = Field(default=None, max_length=100)
+    timezone: str | None = Field(default=None, min_length=2, max_length=64)
+    theme: Literal["dark", "light"] | None = None
+    default_dashboard_days: Literal[7, 14, 30, 90] | None = None
+    live_telemetry_enabled: bool | None = None
+    notify_min_severity: Literal["info", "warning", "high", "critical"] | None = None
+    compact_tables: bool | None = None
+    dashboard_widgets: list[DashboardWidgetPreference] | None = Field(
+        default=None, min_length=1, max_length=12
+    )
 
 
 class MessageResponse(BaseModel):
