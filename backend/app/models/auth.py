@@ -3,10 +3,22 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid, func, true, false
+from typing import Any
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid, false, func, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.db.base import Base, JSONBType, TimestampMixin, UUIDPrimaryKeyMixin
+
+
+DEFAULT_DASHBOARD_WIDGETS: list[dict[str, Any]] = [
+    {"id": "kpi_strip", "label": "Security Telemetry KPIs", "enabled": True},
+    {"id": "activity_trends", "label": "Activity Trends & Severity", "enabled": True},
+    {"id": "engagement_distribution", "label": "Engagement & Event Distribution", "enabled": True},
+    {"id": "verdict_launchpad", "label": "Verdict Breakdown & Quick Triage", "enabled": True},
+    {"id": "recent_activity", "label": "Recent Incidents & IOCs", "enabled": True},
+    {"id": "recent_records", "label": "Recently Accessed Records", "enabled": True},
+]
 
 
 class Workspace(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -50,6 +62,11 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     sessions: Mapped[list["UserSession"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
+    )
+    preference: Mapped["UserPreference | None"] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        uselist=False,
     )
 
 
@@ -109,3 +126,44 @@ class UserSession(UUIDPrimaryKeyMixin, Base):
     )
 
     user: Mapped["User"] = relationship(back_populates="sessions")
+
+
+class UserPreference(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Persisted user profile metadata, UI preferences, and customizable dashboard layout."""
+
+    __tablename__ = "user_preferences"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    job_title: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    timezone: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="UTC", server_default="UTC"
+    )
+    theme: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="dark", server_default="dark"
+    )
+    default_dashboard_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=14, server_default="14"
+    )
+    live_telemetry_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    notify_min_severity: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="info", server_default="info"
+    )
+    compact_tables: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    dashboard_widgets: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONBType,
+        nullable=False,
+        default=lambda: [dict(item) for item in DEFAULT_DASHBOARD_WIDGETS],
+        server_default=text("'[]'"),
+    )
+
+    user: Mapped["User"] = relationship(back_populates="preference")

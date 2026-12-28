@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, Uuid, false, func, text
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, Uuid, false, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, JSONBType, UUIDPrimaryKeyMixin
@@ -14,6 +14,10 @@ class UrlAnalysis(UUIDPrimaryKeyMixin, Base):
     """Persisted URL threat analysis result with explainable indicators."""
 
     __tablename__ = "url_analyses"
+    __table_args__ = (
+        Index("ix_url_analyses_ws_created", "workspace_id", "created_at"),
+        Index("ix_url_analyses_ws_class", "workspace_id", "classification"),
+    )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -62,6 +66,10 @@ class FileAnalysis(UUIDPrimaryKeyMixin, Base):
     """Persisted non-executing static file analysis metadata and hash verdict."""
 
     __tablename__ = "file_analyses"
+    __table_args__ = (
+        Index("ix_file_analyses_ws_created", "workspace_id", "created_at"),
+        Index("ix_file_analyses_ws_class", "workspace_id", "classification"),
+    )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -111,6 +119,10 @@ class EmailAnalysis(UUIDPrimaryKeyMixin, Base):
     """Persisted static email phishing, SPF/DKIM/DMARC, and spoofing analysis."""
 
     __tablename__ = "email_analyses"
+    __table_args__ = (
+        Index("ix_email_analyses_ws_created", "workspace_id", "created_at"),
+        Index("ix_email_analyses_ws_class", "workspace_id", "classification"),
+    )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -164,6 +176,10 @@ class LoginEvent(UUIDPrimaryKeyMixin, Base):
     """Persisted authentication log record and anomaly detection score."""
 
     __tablename__ = "login_events"
+    __table_args__ = (
+        Index("ix_login_events_ws_anom_created", "workspace_id", "is_anomalous", "created_at"),
+        Index("ix_login_events_ws_batch", "workspace_id", "import_batch_id"),
+    )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),

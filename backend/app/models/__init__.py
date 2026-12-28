@@ -1,8 +1,8 @@
-"""SQLAlchemy ORM models package exporting all 12 domain entities and link table."""
+"""SQLAlchemy ORM models package exporting all domain entities and link tables."""
 
 from app.models.analyses import EmailAnalysis, FileAnalysis, LoginEvent, UrlAnalysis
-from app.models.auth import User, UserSession, Workspace, WorkspaceMember
-from app.models.governance import AuditLog, Notification
+from app.models.auth import User, UserPreference, UserSession, Workspace, WorkspaceMember
+from app.models.governance import AuditLog, Notification, RecentRecordAccess, SearchHistoryEntry
 from app.models.intelligence import IncidentIndicatorLink, SecurityIncident, ThreatIndicator
 
 __all__ = [
@@ -12,10 +12,13 @@ __all__ = [
     "IncidentIndicatorLink",
     "LoginEvent",
     "Notification",
+    "RecentRecordAccess",
+    "SearchHistoryEntry",
     "SecurityIncident",
     "ThreatIndicator",
     "UrlAnalysis",
     "User",
+    "UserPreference",
     "UserSession",
     "Workspace",
     "WorkspaceMember",

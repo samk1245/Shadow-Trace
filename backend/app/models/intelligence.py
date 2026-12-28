@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid, false, func, text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid, false, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, JSONBType, TimestampMixin, UUIDPrimaryKeyMixin
@@ -42,6 +42,7 @@ class ThreatIndicator(UUIDPrimaryKeyMixin, Base):
             "ioc_value",
             name="uq_threat_indicators_workspace_type_value",
         ),
+        Index("ix_threat_indicators_ws_sev_seen", "workspace_id", "severity", "last_seen_at"),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
@@ -86,6 +87,9 @@ class SecurityIncident(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Correlated security incident unifying signals across analysis modules."""
 
     __tablename__ = "security_incidents"
+    __table_args__ = (
+        Index("ix_security_incidents_ws_status_created", "workspace_id", "status", "created_at"),
+    )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
